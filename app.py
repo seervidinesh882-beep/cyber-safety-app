@@ -44,22 +44,27 @@ if selected_module == "AI Risk Analyzer":
             
             with col1:
                 st.markdown("**Psychological & Urgency Cues:**")
-                if results["heuristics"]["detected_urgency_words"]:
-                    st.write(f"- Flags detected: `{', '.join(results['heuristics']['detected_urgency_words'])}`")
+                urgency_types = {"urgency", "financial_lure", "sensitive_info", "impersonation", "suspicious_action"}
+                text_indicators = [ind for ind in results["indicators"] if ind["type"] in urgency_types]
+                if text_indicators:
+                    for indicator in text_indicators:
+                        st.write(f"- **{indicator['title']}**: {indicator['evidence']}")
                 else:
                     st.write("- No prominent urgency triggers found.")
                 
-                if results["heuristics"]["financial_lures"]:
-                    st.write(f"- Financial lures detected: `{', '.join(results['heuristics']['financial_lures'])}`")
-
             with col2:
                 st.markdown("**Link & Domain Analysis:**")
-                if results["heuristics"]["suspicious_links"]:
-                    st.write(f"- High-risk or shortened URLs flagged: `{results['heuristics']['suspicious_links']}`")
-                elif results["heuristics"]["raw_urls"]:
-                    st.write(f"- Standard URL structure identified: `{results['heuristics']['raw_urls']}`")
+                if results["url_findings"]:
+                    for finding in results["url_findings"]:
+                        status = "Suspicious" if finding["is_suspicious"] else "No obvious red flags"
+                        st.write(f"- `{finding['domain']}` — {status}")
                 else:
                     st.write("- No external hyperlinks detected.")
+
+            st.info(results["summary"])
+            st.markdown("**Safety Recommendations:**")
+            for recommendation in results["recommendations"]:
+                st.write(f"- {recommendation}")
 
 elif selected_module == "Scam Awareness & Quizzes":
     render_awareness_tab()
