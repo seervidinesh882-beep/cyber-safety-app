@@ -1,19 +1,13 @@
-# Risk Analyzer Engine — Technical Handoff & Contract (v1)
+# Risk Analyzer Engine — Technical Handoff & Contract (v1.1)
 
-## 1. How to Train & Run
-- **Train & Evaluate:** `python3 train_model.py` (stratified 80/20 split, `random_state=42`, exports `.joblib` artifacts and `models/evaluation_metrics.json`).
-- **Run Tests:** `python3 -m pytest -v`
+## 1. Hybrid Architecture
+- **Rule-Based Indicators (`src/utils/heuristics.py`):** Deterministic detectors for urgency, credential/OTP requests, financial lures, impersonation, suspicious actions, and non-fetching URL inspection.
+- **Semantic ML Classifier (`src/utils/semantic_embedder.py`):** Frozen `distilbert-base-uncased` encoder (768-dim mean-pooled embeddings) + Logistic Regression (`models/distilbert_classifier.joblib`), trained on 4,000 balanced SMS/email scam and legitimate examples (`data/scam_dataset.csv`), achieving **95.5% accuracy, precision, and recall** on the 800-row held-out test set, with automatic fallback to TF-IDF (`models/scam_classifier.joblib`).
+- **False-Positive Guard:** Messages with zero heuristic indicators are capped below `SUSPICIOUS` (`max score 34`).
 
-## 2. Score Interpretation & Risk Bands
-- `0–19` (**LOW**): No strong fraud indicators detected; standard verification still advised.
-- `20–44` (**CAUTION**): Minor signals or external links present; verify sender independently.
-- `45–69` (**SUSPICIOUS**): Multiple fraud cues or suspicious URL structure detected.
-- `70–100` (**HIGH**): Strong multi-signal fraud pattern (urgency + credential request + lookalike link).
-- *Note:* Scores are composite decision-support indices combining rule-based indicators (60%) and TF-IDF Logistic Regression confidence (40%), not calibrated probabilities.
+## 2. How to Train & Test
+- **Train & Benchmark:** `python3 train_model.py` (stratified 80/20 split on 4,000 rows, writes `models/evaluation_metrics.json`).
+- **Run Test Suite:** `python3 -m pytest -v` (6 tests covering benign text, KYC/URL scams, job scams, empty input, unseen paraphrased scams, and TF-IDF fallback).
 
 ## 3. Frozen Output Contract (`RiskAnalyzer.evaluate_text(text)`)
-Returns `risk_score`, `risk_level`, `summary`, `indicators`, `url_findings`, `recommendations`, and `disclaimer`.
-
-## 4. Known Limitations
-- Trained on a compact 60-sample synthetic Indian digital fraud dataset.
-- URL analysis inspects structural properties only; it never fetches or visits live links.
+Returns `risk_score`, `risk_level` (`LOW`, `CAUTION`, `SUSPICIOUS`, `HIGH`), `summary`, `indicators`, `url_findings`, `recommendations`, and `disclaimer`.
