@@ -1,6 +1,8 @@
 import os
 import joblib
+from scipy.sparse import csr_matrix, hstack
 from src.utils.heuristics import analyze_heuristics
+from src.utils.semantic_embedder import DistilBertEmbedder, TRANSFORMERS_AVAILABLE
 
 DISCLAIMER_TEXT = (
     "Automated indicators are decision-support signals, not proof of fraud or safety. "
@@ -11,14 +13,68 @@ DISCLAIMER_TEXT = (
 class RiskAnalyzer:
     def __init__(self, models_dir: str = "models"):
         vec_path = os.path.join(models_dir, "tfidf_vectorizer.joblib")
-        model_path = os.path.join(models_dir, "scam_classifier.joblib")
+        tfidf_path = os.path.join(models_dir, "scam_classifier.joblib")
+        bert_path = os.path.join(models_dir, "distilbert_classifier.joblib")
 
-        if os.path.exists(vec_path) and os.path.exists(model_path):
-            self.vectorizer = joblib.load(vec_path)
-            self.model = joblib.load(model_path)
-        else:
-            self.vectorizer = None
-            self.model = None
+        self.vectorizer = joblib.load(vec_path) if os.path.exists(vec_path) else None
+        self.tfidf_model = joblib.load(tfidf_path) if os.path.exists(tfidf_path) else None
+
+        self.embedder = None
+        self.bert_model = None
+        self.bert_scaler = None
+        self.bert_threshold = 0.50
+
+        if TRANSFORMERS_AVAILABLE and os.path.exists(bert_path):
+            try:
+                self.embedder = DistilBertEmbedder()
+                loaded_bert = joblib.load(bert_path)
+                if isinstance(loaded_bert, dict):
+                    self.bert_model = loaded_bert.get("model")
+                    self.bert_scaler = loaded_bert.get("scaler")
+                    self.bert_threshold = float(loaded_bert.get("threshold", 0.50))
+                else:
+                    self.bert_model = loaded_bert
+            except Exception:
+                self.embedder = None
+                self.bert_model = None
+                self.bert_scaler = None
+
+    def _predict_positive_prob(self, model, features) -> float:
+        probabilities = model.predict_proba(features)[0]
+        classes = list(getattr(model, "classes_", []))
+        positive_index = classes.index(1) if 1 in classes else -1
+        return float(probabilities[positive_index]) * 100.0
+
+    def _predict_ml_score(self, text: str) -> float:
+        # 1. Try Fused DistilBERT + Word/Char TF-IDF classifier first
+        if self.embedder is not None and self.bert_model is not None:
+            try:
+                emb = self.embedder.encode([text])
+                if self.bert_scaler is not None and self.vectorizer is not None:
+                    scaled_bert = self.bert_scaler.transform(emb)
+                    X_vec = self.vectorizer.transform([text])
+                    fused_features = hstack([csr_matrix(scaled_bert), X_vec * 4.0]).tocsr()
+                    raw_prob = self._predict_positive_prob(self.bert_model, fused_features) / 100.0
+                    # Calibrate probability around the learned optimal threshold so 0.50 aligns cleanly
+                    if raw_prob >= self.bert_threshold:
+                        calibrated = 0.50 + 0.50 * ((raw_prob - self.bert_threshold) / max(1.0 - self.bert_threshold, 1e-6))
+                    else:
+                        calibrated = 0.50 * (raw_prob / max(self.bert_threshold, 1e-6))
+                    return float(min(max(calibrated * 100.0, 0.0), 100.0))
+
+                return self._predict_positive_prob(self.bert_model, emb)
+            except Exception:
+                pass
+
+        # 2. Automatic fallback to TF-IDF classifier
+        if self.tfidf_model is not None and self.vectorizer is not None:
+            try:
+                X_vec = self.vectorizer.transform([text])
+                return self._predict_positive_prob(self.tfidf_model, X_vec)
+            except (AttributeError, IndexError, ValueError):
+                return 0.0
+
+        return 0.0
 
     def _build_recommendations(self, indicator_types: set[str], has_urls: bool) -> list[str]:
         recs = []
@@ -64,7 +120,6 @@ class RiskAnalyzer:
                     "suspicious_links": [],
                     "raw_urls": [],
                 },
-                # Legacy compatibility keys for current app.py until Dinesh updates UI
                 "composite_score": 0,
                 "severity": "SAFE / LOW RISK",
                 "color": "green",
@@ -76,26 +131,19 @@ class RiskAnalyzer:
         url_findings = heuristic_data["url_findings"]
         heuristic_score = heuristic_data["heuristic_score"]
 
-        # 1. ML Classifier Signal (0 - 100)
-        if self.model is not None and self.vectorizer is not None:
-            try:
-                X_vec = self.vectorizer.transform([text])
-                probabilities = self.model.predict_proba(X_vec)[0]
-                classes = getattr(self.model, "classes_", [])
-                positive_index = list(classes).index(1) if 1 in list(classes) else -1
-                ml_score = float(probabilities[positive_index]) * 100.0
-            except (AttributeError, IndexError, ValueError):
-                ml_score = 0.0
-        else:
-            ml_score = 0.0
+        # 1. ML Classifier Signal (Fused DistilBERT + TF-IDF with automatic TF-IDF fallback)
+        ml_score = self._predict_ml_score(text)
 
-        # 2. Prevent false positives on clean messages with zero heuristic indicators
+        # 2. Prevent false positives on clean messages or legitimate OTP alerts
+        has_dangerous_action = any(
+            ind["type"] in {"suspicious_link", "suspicious_action"} for ind in indicators
+        )
         if not indicators:
             risk_score = int(min(ml_score * 0.35, 34))
+        elif ml_score < 5.0 and not has_dangerous_action and not url_findings:
+            risk_score = int(min(heuristic_score * 0.30, 19))
         else:
-            # Blend heuristic evidence (60%) and ML text pattern score (40%)
             blended = (heuristic_score * 0.60) + (ml_score * 0.40)
-            # Ensure strong single-signal threats (like OTP + suspicious link) are not diluted below CAUTION
             risk_score = int(min(max(blended, heuristic_score * 0.85), 100))
 
         # 3. Map to agreed 4-tier risk bands
@@ -121,7 +169,6 @@ class RiskAnalyzer:
         recommendations = self._build_recommendations(indicator_types, len(url_findings) > 0)
 
         return {
-            # Agreed v1 Output Contract (Section 4 - J6)
             "risk_score": risk_score,
             "risk_level": risk_level,
             "summary": summary,
@@ -140,7 +187,6 @@ class RiskAnalyzer:
                 "suspicious_links": heuristic_data["suspicious_links"],
                 "raw_urls": heuristic_data["raw_urls"],
             },
-            # Backwards-compatible keys so existing app.py continues running smoothly
             "composite_score": risk_score,
             "severity": legacy_severity,
             "color": legacy_color,

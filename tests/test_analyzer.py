@@ -40,3 +40,27 @@ def test_empty_input_does_not_crash(analyzer):
     assert res["risk_score"] == 0
     assert res["risk_level"] == "LOW"
     assert "disclaimer" in res
+
+
+def test_paraphrased_scam_semantic_generalization(analyzer):
+    """Tests DistilBERT on unseen wording that paraphrases a parcel/authority scam."""
+    msg = (
+        "Alert from courier compliance desk: an overseas shipment linked to your identity "
+        "contains restricted contraband. Stay on the video line with federal investigators "
+        "and transfer a refundable clearance bond to avoid prosecution."
+    )
+    res = analyzer.evaluate_text(msg)
+    # Even without exact dataset keywords like 'CBI', 'Digital Arrest', or 'OTP',
+    # semantic embeddings should elevate ML confidence well above benign levels.
+    assert res["ml_confidence"] >= 60.0
+    assert res["risk_score"] >= 20
+    assert res["risk_level"] in {"CAUTION", "SUSPICIOUS", "HIGH"}
+
+
+def test_tfidf_fallback_when_distilbert_unavailable(analyzer):
+    """Ensures analyzer falls back cleanly to TF-IDF if embedder is None."""
+    analyzer.embedder = None
+    msg = "URGENT: Your account is suspended. Share OTP immediately."
+    res = analyzer.evaluate_text(msg)
+    assert res["risk_level"] in {"SUSPICIOUS", "HIGH"}
+    assert res["ml_confidence"] > 0.0
