@@ -1,9 +1,61 @@
-text,label
-"Dear customer, your electricity will be disconnected tonight at 9:30 PM. Call officer immediately at 9876543210.",1
-"Your SBI account has been suspended due to pending KYC. Click http://bit.ly/sbi-kyc-update to avoid penalty.",1
-"Part-time job offer: Earn Rs 5000 daily by liking YouTube videos on Telegram. Contact @task_manager.",1
-"Digital Arrest Notice: CBI has detected illegal narcotics parcel in your name. Do not disconnect call.",1
-"Your order #49281 has been delivered. Thank you for shopping with Flipkart.",0
-"Hi Dinesh, are we meeting at the college library at 4 PM for the project discussion?",0
-"Your OTP for ICICI net banking login is 492019. Valid for 10 minutes. Do not share with anyone.",0
-"Please find attached the timetable for the 3rd semester CIE examinations.",0
+text,label,category
+"Dear customer, your electricity will be disconnected tonight at 9:30 PM. Call officer immediately at 9876543210.",1,utility_scam
+"Your SBI account has been suspended due to pending KYC. Click http://bit.ly/sbi-kyc-update to avoid penalty.",1,kyc_banking
+"Part-time job offer: Earn Rs 5000 daily by liking YouTube videos on Telegram. Contact @task_manager.",1,job_task_scam
+"Digital Arrest Notice: CBI has detected illegal narcotics parcel in your name. Do not disconnect call.",1,digital_arrest
+"Congratulations! You won Rs 25,00,000 in KBC Lucky Draw. Pay Rs 4999 processing fee to claim prize.",1,lottery_prize
+"URGENT: Your HDFC netbanking will be blocked within 24 hours. Update PAN card at http://hdfc-kyc-verify.xyz",1,kyc_banking
+"PM Scholarship Scheme 2026: You are selected for Rs 50,000 grant. Share Aadhaar and OTP to receive funds.",1,scholarship_scam
+"Your FedEx parcel from Mumbai to Dubai is held by Customs with illegal items. Press 1 to speak to Cyber Cell.",1,digital_arrest
+"Dear user, your Paytm wallet KYC expired. Install PaytmSupport.apk from http://tinyurl.com/paytm-fix now.",1,fake_support
+"Work from home data entry job! Guaranteed income Rs 35,000/month. Pay Rs 1500 registration fee via UPI.",1,job_task_scam
+"ICICI Bank Alert: Unusual login detected. If not you, call customer care 9123456780 and share OTP to block.",1,otp_social_eng
+"Scan this QR code in PhonePe or GPay to receive Rs 12,000 cashback reward directly into your bank account.",1,payment_scam
+"Income Tax Refund of Rs 18,450 approved. Verify your bank account number and CVV at http://incometax-refund.top",1,impersonation
+"TRAI Notice: Your mobile number will be disconnected in 2 hours due to abnormal usage. Call 8899776655.",1,impersonation
+"Download AnyDesk app and share the 9-digit code with our bank executive to complete your video KYC.",1,fake_support
+"Dear student, AICTE laptop scheme approved for your college. Pay Rs 999 shipping charge at http://aicte-free.xyz",1,scholarship_scam
+"Your credit card reward points worth Rs 9,800 expire today! Redeem now at http://bit.ly/redeem-card-pts",1,financial_lure
+"Amazon Lucky Winner! Your mobile number won an iPhone 16 Pro. Send delivery charges of Rs 2,500 via UPI.",1,lottery_prize
+"SBI YONO blocked! Verify your profile password and ATM PIN immediately to restore transactions.",1,kyc_banking
+"Join our VIP Telegram crypto trading group and double your investment in 48 hours with 100% guarantee.",1,financial_lure
+"EPFO Alert: Your PF withdrawal of Rs 75,000 is on hold. Share UAN password with officer to release payment.",1,impersonation
+"OLX Buyer: I am sending you a QR code for Rs 15,000 advance. Scan and enter your UPI PIN to receive money.",1,payment_scam
+"Supreme Court Digital Warrant issued against your Aadhaar ID. Join Skype call immediately to avoid arrest.",1,digital_arrest
+"Free 5G recharge for 1 year for all Jio and Airtel users! Claim your free recharge at http://free-5g-offer.click",1,financial_lure
+"Dear customer, your FASTag is blacklisted. Recharge and update vehicle RC at http://fastag-kyc.buzz within 1 hour.",1,kyc_banking
+"Hotel rating part-time task: Earn Rs 200 per Google review. Message our HR manager on WhatsApp now.",1,job_task_scam
+"Your Flipkart order refund of Rs 3,499 failed. Call executive and share OTP sent to your mobile.",1,otp_social_eng
+"Axis Bank KYC pending. Click http://192.168.1.45/axis-login to update Aadhaar details before midnight.",1,kyc_banking
+"Scholarship verification desk: Forward the 6-digit SMS verification code to approve your tuition fee waiver.",1,scholarship_scam
+"Customs duty of Rs 6,500 pending on your international gift parcel. Pay immediately to avoid legal action.",1,impersonation
+"Your order #49281 has been delivered. Thank you for shopping with Flipkart.",0,ecommerce
+"Hi Dinesh, are we meeting at the college library at 4 PM for the project discussion?",0,personal
+"Your OTP for ICICI net banking login is 492019. Valid for 10 minutes. Do not share with anyone.",0,legit_otp
+"Please find attached the timetable for the 3rd semester CIE examinations.",0,academic
+"Rs 450.00 debited from A/c XX4821 via UPI to Swiggy on 30-Nov-26. Ref No 633489201122.",0,bank_alert
+"Reminder: Tomorrow's Data Structures lab internal starts at 9:30 AM in Lab 3. Bring your record book.",0,academic
+"Your IRCTC ticket PNR 4521890342 for Train 12657 Bengaluru to Chennai is confirmed. Coach B2 Seat 34.",0,travel
+"SBI Alert: Never share your OTP, PIN, or CVV with anyone. Bank officials never ask for confidential details.",0,bank_advisory
+"Your GitHub pull request #14 in cyber-safety-app has been merged into main.",0,developer
+"Appointment confirmed at Apollo Clinic Indiranagar for tomorrow at 11:00 AM with Dr. Sharma.",0,healthcare
+"Thank you for paying your BESCOM electricity bill of Rs 1,240. Transaction ID BES9928341.",0,utility_receipt
+"Your Swiggy order from Meghana Foods is out for delivery and will arrive in 15 minutes.",0,delivery
+"VTU Circular: Revaluation application window for 2nd semester B.E. exams closes on Friday at 5 PM.",0,academic
+"HDFC Bank: Your monthly e-statement for November 2026 has been sent to your registered email ID.",0,bank_alert
+"482910 is your Google verification code. Do not share this code with anyone.",0,legit_otp
+"Hey team, please push your latest code changes before our 6 PM sync call today.",0,personal
+"Your Jio prepaid plan of Rs 299 has been recharged successfully. Validity: 28 days.",0,telecom
+"Library Notice: Please return borrowed textbooks before semester end to avoid late fine.",0,academic
+"Amazon.in: Your package containing USB-C Hub has been shipped and will be delivered by Wednesday.",0,ecommerce
+"NSP Portal: Your scholarship application status has been updated. Log in to scholarships.gov.in to view.",0,legit_scholarship
+"Meeting invite: Smart India Hackathon internal review presentation on Thursday at 2:00 PM in Seminar Hall.",0,academic
+"Airtel Thanks: You have used 80% of your daily 2GB high-speed data quota.",0,telecom
+"Rs 10,000.00 credited to your SBI A/c XX9104 via NEFT from University Scholarship Cell.",0,bank_alert
+"Your Uber ride with Ramesh in a white Swift Dzire (KA03AB1234) is arriving in 3 minutes.",0,travel
+"Can you share the Python notes from yesterday's lecture when you get free?",0,personal
+"Axis Bank: Use OTP 883920 to authorize transaction of Rs 1,500 at BookMyShow. Never share OTP.",0,legit_otp
+"Your Coursera certificate for Python Data Structures is now ready to download in your dashboard.",0,academic
+"INDANE Gas: Your LPG cylinder booking #773829 is confirmed and will be delivered within 2 working days.",0,utility_receipt
+"Reminder: Hackathon submission deadline is tonight at 11:59 PM on the official portal.",0,academic
+"Your Zomato gold membership has been renewed. Enjoy free delivery on eligible orders.",0,delivery
