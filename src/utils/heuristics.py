@@ -66,7 +66,12 @@ OFFICIAL_DOMAINS = {
 
 def analyze_urls(text: str) -> list[dict]:
     """Safely parse URLs without making network requests."""
-    raw_matches = re.findall(r'(?:https?://|www\.)[^\s<>"{}|\\^`\[\]]+', text, flags=re.IGNORECASE)
+    raw_matches = re.findall(
+        r'(?:https?://|www\.)[^\s<>"{}|\\^`\[\]]+'
+        r'|(?:bit\.ly|tinyurl\.com|is\.gd|t\.co|rb\.gy|cutt\.ly|shorturl\.at)/[^\s<>"{}|\\^`\[\]]+',
+        text,
+        flags=re.IGNORECASE,
+    )
     findings = []
     seen = set()
 
@@ -117,10 +122,20 @@ def analyze_urls(text: str) -> list[dict]:
         if len(host.split(".")) >= 4 and not is_official:
             reasons.append("Has an unusually deep subdomain structure often used to disguise fake login pages.")
 
+        if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host) or host in SHORTENER_DOMAINS or parsed.path.lower().endswith((".apk", ".exe", ".zip", ".scr")):
+            risk = "high"
+        elif host.endswith(HIGH_RISK_TLDS) or any(b in host for b in BRAND_KEYWORDS) or len(host.split(".")) >= 4:
+            risk = "high"
+        elif cleaned.lower().startswith("http://"):
+            risk = "medium"
+        else:
+            risk = "low"
+
         findings.append({
             "url": cleaned,
             "domain": host,
             "is_suspicious": len(reasons) > 0,
+            "risk": risk,
             "reasons": reasons if reasons else ["No obvious structural URL red flags detected; still verify the domain before signing in."]
         })
 
