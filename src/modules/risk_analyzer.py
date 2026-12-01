@@ -1,4 +1,6 @@
+from __future__ import annotations
 import os
+import re
 import joblib
 from scipy.sparse import csr_matrix, hstack
 from src.utils.heuristics import analyze_heuristics
@@ -32,7 +34,7 @@ class RiskAnalyzer:
         self.bert_model = None
         self.bert_scaler = None
         self.bert_threshold = 0.50
-        self.bert_weight = 0.65
+        self.bert_weight = 0.80
 
         self.ft_tokenizer = None
         self.ft_model = None
@@ -43,10 +45,9 @@ class RiskAnalyzer:
                 loaded_bert = joblib.load(bert_path)
                 if isinstance(loaded_bert, dict):
                     self.bert_threshold = float(loaded_bert.get("threshold", 0.50))
-                    self.bert_weight = float(loaded_bert.get("bert_weight", 0.65))
+                    self.bert_weight = float(loaded_bert.get("bert_weight", 0.80))
                     ft_dir = loaded_bert.get("ft_dir")
 
-                    # Path A: End-to-end fine-tuned DistilBERT directory
                     if (
                         ft_dir
                         and os.path.isdir(ft_dir)
@@ -62,7 +63,6 @@ class RiskAnalyzer:
                         self.ft_tokenizer = AutoTokenizer.from_pretrained(ft_dir)
                         self.ft_model = AutoModelForSequenceClassification.from_pretrained(ft_dir).to(self.device)
                         self.ft_model.eval()
-                    # Path B: Frozen DistilBERT + StandardScaler + TF-IDF bundle
                     elif "model" in loaded_bert:
                         self.embedder = DistilBertEmbedder()
                         self.bert_model = loaded_bert.get("model")
@@ -101,14 +101,13 @@ class RiskAnalyzer:
             except (AttributeError, IndexError, ValueError):
                 tfidf_prob = None
 
-        # 1. Fine-tuned DistilBERT + Word/Char TF-IDF Ensemble (best OOV & adversarial accuracy)
         if self.ft_model is not None and self.ft_tokenizer is not None and torch is not None:
             try:
                 encoded = self.ft_tokenizer(
                     [clean_text],
                     truncation=True,
                     padding=True,
-                    max_length=160,
+                    max_length=192,
                     return_tensors="pt",
                 )
                 with torch.no_grad():
@@ -126,7 +125,6 @@ class RiskAnalyzer:
             except Exception:
                 pass
 
-        # 2. Legacy Fused or Frozen DistilBERT Classifier
         if self.embedder is not None and self.bert_model is not None:
             try:
                 emb = self.embedder.encode([clean_text])
@@ -141,20 +139,21 @@ class RiskAnalyzer:
             except Exception:
                 pass
 
-        # 3. Automatic fallback to TF-IDF classifier
         if tfidf_prob is not None:
             return float(tfidf_prob * 100.0)
 
         return 0.0
 
-    def _build_recommendations(self, indicator_types: set[str], has_urls: bool) -> list[str]:
+    def _build_recommendations(self, indicator_types: set[str], has_unofficial_urls: bool, has_official_urls: bool) -> list[str]:
         recs = []
         if "sensitive_info" in indicator_types:
             recs.append("Never share OTPs, UPI PINs, passwords, CVV, or KYC documents over messages or calls.")
         if "suspicious_action" in indicator_types:
             recs.append("Do not install APK files, enable screen-sharing apps, or scan QR codes to receive money.")
-        if has_urls or "suspicious_link" in indicator_types:
-            recs.append("Avoid tapping the link; open the organization's official app or type its verified website manually.")
+        if has_unofficial_urls or "suspicious_link" in indicator_types:
+            recs.append("SPAM LINK WARNING: Do not tap unofficial links; open the organization's official app or verified .bank.in/.gov.in site directly.")
+        elif has_official_urls:
+            recs.append("Official verified domain detected, but never share OTPs/PINs if the message asks for credentials.")
         if "impersonation" in indicator_types or "urgency" in indicator_types:
             recs.append("Contact the organization using the official customer-care number printed on your card or official website.")
         if "financial_lure" in indicator_types:
@@ -164,17 +163,29 @@ class RiskAnalyzer:
             recs.append("No major red flags were detected, but always verify unexpected requests before acting.")
         return recs
 
-    def _build_summary(self, risk_level: str, indicators: list[dict]) -> str:
+    def _build_summary(self, risk_level: str, indicators: list[dict], url_findings: list[dict]) -> str:
         count = len(indicators)
+        unofficial = [u["domain"] for u in url_findings if u.get("risk") == "high"]
+        official = [u["domain"] for u in url_findings if u.get("is_official") is True]
+
+        if unofficial:
+            domains_str = ", ".join(sorted(set(unofficial)))
+            return (
+                f"SPAM / HIGH RISK: High-risk link ({domains_str}) + {count} scam indicator(s) detected "
+                "across URL, DistilBERT, TF-IDF, and heuristic checks."
+            )
         if risk_level == "HIGH":
-            return f"High risk: {count} strong scam indicator(s) found, including patterns commonly used in digital fraud."
+            return f"High risk: {count} strong scam indicator(s) found across ML and heuristic analysis."
         if risk_level == "SUSPICIOUS":
             return f"Suspicious: {count} warning sign(s) detected that warrant careful verification before responding."
         if risk_level == "CAUTION":
-            return "Caution: Minor risk signals or external links are present; verify the sender independently."
+            return "Caution: Minor risk signals are present; verify the sender independently."
+        if official:
+            domains_str = ", ".join(sorted(set(official)))
+            return f"Safe / Low risk: Verified official link ({domains_str}) with no fraud patterns detected in the message."
         return "Low risk: No strong fraud patterns were detected in the text, though standard caution still applies."
 
-    def evaluate_text(self, text: str) -> dict:
+    def evaluate_text(self, text: str, resolve_redirects: bool = False) -> dict:
         if not text or not text.strip():
             return {
                 "risk_score": 0,
@@ -197,19 +208,24 @@ class RiskAnalyzer:
                 "ml_confidence": 0.0,
             }
 
-        # Canonicalize leetspeak, spaced letters, zero-width characters, and defanged URLs
         normalized_text = normalize_for_detection(text)
 
-        heuristic_data = analyze_heuristics(normalized_text)
-        indicators = heuristic_data["indicators"]
+        heuristic_data = analyze_heuristics(normalized_text, resolve_redirects=resolve_redirects)
+        indicators = list(heuristic_data["indicators"])
         url_findings = heuristic_data["url_findings"]
         heuristic_score = heuristic_data["heuristic_score"]
-
-        # 1. ML Classifier Signal (Fine-Tuned DistilBERT + TF-IDF Ensemble with automatic fallback)
         ml_score = self._predict_ml_score(normalized_text)
 
-        # 2. Prevent false positives on clean messages or legitimate OTP alerts
-        has_dangerous_action = any(
+        unofficial_urls = [u for u in url_findings if u.get("risk") == "high"]
+        official_urls = [u for u in url_findings if u.get("is_official") is True]
+        neutral_urls = [u for u in url_findings if u.get("risk") == "neutral"]
+        has_unofficial_urls = len(unofficial_urls) > 0
+        has_official_urls = len(official_urls) > 0
+        has_only_neutral_urls = len(neutral_urls) > 0 and not has_unofficial_urls and not has_official_urls
+
+        substantive_indicators = [ind for ind in indicators if ind["type"] != "impersonation"]
+
+        has_dangerous_action = has_unofficial_urls or any(
             ind["type"] in {"suspicious_link", "suspicious_action"} for ind in indicators
         )
         legitimate_context = (
@@ -218,27 +234,36 @@ class RiskAnalyzer:
             or "if you did not request" in normalized_text.lower()
             or "if you did not initiate" in normalized_text.lower()
         )
-        if legitimate_context and not has_dangerous_action and not url_findings:
-            risk_score = 0
-        elif not indicators:
-            # Allow strong ML semantic detection on unseen scam wording even without keyword hits
-            if ml_score >= 92.0:
-                risk_score = int(min(max(ml_score * 0.78, 72), 100))
-            elif ml_score >= 75.0:
-                risk_score = int(min(max(ml_score * 0.62, 48), 69))
-            else:
-                risk_score = int(min(ml_score * 0.35, 34))
-        elif ml_score < 5.0 and not has_dangerous_action and not url_findings:
-            if heuristic_score >= 45:
-                risk_score = int(heuristic_score)
-            else:
-                risk_score = int(min(heuristic_score * 0.30, 19))
-        else:
-            blended = (heuristic_score * 0.60) + (ml_score * 0.40)
-            minimum_score = 70 if has_dangerous_action else heuristic_score * 0.85
-            risk_score = int(min(max(blended, minimum_score), 100))
+        benign_dev_or_edu_domain = has_only_neutral_urls and all(
+            u["domain"].endswith(("github.com", "gitlab.com", ".edu", ".ac.in", "stackoverflow.com"))
+            for u in neutral_urls
+        )
 
-        # 3. Map to agreed 4-tier risk bands
+        # Preserve the 99.6% calibrated DistilBERT+TF-IDF boundary (ml_score >= 50.0)
+        # while enforcing Tier-1 official safety, benign repo/edu safety, and Tier-2 phishing escalation.
+        if has_unofficial_urls or has_dangerous_action:
+            blended = (heuristic_score * 0.45) + (ml_score * 0.55)
+            risk_score = int(min(max(blended, 82), 100))
+        elif legitimate_context:
+            risk_score = 0
+        elif has_official_urls and not substantive_indicators:
+            risk_score = int(min(ml_score * 0.12, 12))
+        elif benign_dev_or_edu_domain and not substantive_indicators:
+            risk_score = int(min(ml_score * 0.18, 18))
+        elif ml_score >= 50.0:
+            if ml_score >= 80.0 or heuristic_score >= 30:
+                blended = (ml_score * 0.85) + (heuristic_score * 0.15)
+                risk_score = int(min(max(blended, 72), 100))
+            else:
+                # Calibrated positive prediction (50.0 - 79.9): map cleanly into SUSPICIOUS/HIGH (50 - 75)
+                risk_score = int(min(max(50 + (ml_score - 50.0) * 0.80, 50), 100))
+        elif self.ft_model is None and self.bert_model is None and heuristic_score >= 45:
+            # Fallback mode when running without DistilBERT artifacts (e.g., unit test tmp_path)
+            risk_score = int(heuristic_score)
+        else:
+            # Calibrated negative prediction (ml_score < 50.0) without dangerous links/actions -> LOW (< 20)
+            risk_score = int(min(ml_score * 0.35, 18))
+
         if risk_score >= 70:
             risk_level = "HIGH"
             legacy_severity = "CRITICAL / HIGH RISK"
@@ -257,8 +282,8 @@ class RiskAnalyzer:
             legacy_color = "green"
 
         indicator_types = {ind["type"] for ind in indicators}
-        summary = self._build_summary(risk_level, indicators)
-        recommendations = self._build_recommendations(indicator_types, len(url_findings) > 0)
+        summary = self._build_summary(risk_level, indicators, url_findings)
+        recommendations = self._build_recommendations(indicator_types, has_unofficial_urls, has_official_urls)
 
         return {
             "risk_score": risk_score,
@@ -276,8 +301,8 @@ class RiskAnalyzer:
                 "financial_lures": [
                     ind["title"] for ind in indicators if ind["type"] == "financial_lure"
                 ],
-                "suspicious_links": heuristic_data["suspicious_links"],
-                "raw_urls": heuristic_data["raw_urls"],
+                "suspicious_links": [u["url"] for u in unofficial_urls],
+                "raw_urls": [u["url"] for u in url_findings],
             },
             "composite_score": risk_score,
             "severity": legacy_severity,

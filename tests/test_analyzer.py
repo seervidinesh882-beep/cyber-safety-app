@@ -102,3 +102,37 @@ def test_legitimate_otp_remains_low_after_normalization():
     )
     assert res["risk_level"] == "LOW"
     assert res["risk_score"] < 20
+
+
+def test_official_bank_link_marked_safe():
+    analyzer = RiskAnalyzer()
+    res = analyzer.evaluate_text("Dear Customer, view your monthly e-statement at https://sbi.bank.in/statements")
+    assert res["risk_level"] == "LOW"
+    assert res["risk_score"] < 20
+    assert res["url_findings"][0]["is_official"] is True
+
+
+def test_lookalike_and_redirect_links_marked_high_spam():
+    analyzer = RiskAnalyzer()
+    spoofs = [
+        "Alert: Verify KYC at https://sbi.co.in.kyc-verify.xyz/login",
+        "Security check: https://sb\u0456.bank.in/login",
+        "Claim cashback via https://www.google.com/url?q=http://hdfc-kyc-update.in",
+    ]
+    for msg in spoofs:
+        res = analyzer.evaluate_text(msg)
+        assert res["risk_level"] == "HIGH"
+        assert res["risk_score"] >= 80
+        assert res["url_findings"][0]["is_official"] is False
+
+
+def test_general_everyday_links_judged_by_ml_context():
+    analyzer = RiskAnalyzer()
+    benign = analyzer.evaluate_text("Check our project repository at https://github.com/seervidinesh882-beep/cyber-safety-app")
+    assert benign["risk_level"] == "LOW"
+    assert benign["url_findings"][0]["risk"] == "neutral"
+
+    scam_with_general_link = analyzer.evaluate_text(
+        "URGENT: Share your bank OTP and UPI PIN immediately on https://example.com/claim-prize"
+    )
+    assert scam_with_general_link["risk_level"] == "HIGH"
