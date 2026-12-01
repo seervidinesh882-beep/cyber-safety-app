@@ -9,7 +9,11 @@ st.set_page_config(page_title="CyberSaathi | Digital Safety", page_icon="🛡️
 inject_glass_theme()
 PAGES=["Home","AI Scam Scanner","Cyber Academy","Emergency Help"]
 if "navigation" not in st.session_state: st.session_state.navigation="Home"
+if "scanner_input" not in st.session_state:
+    st.session_state.scanner_input = ""
 
+if "scanner_result" not in st.session_state:
+    st.session_state.scanner_result = None
 with st.sidebar:
     st.markdown("""<div style="padding:1.1rem .35rem 1.3rem"><div style="font-size:2rem">🛡️</div><div style="font-size:1.35rem;font-weight:800">CyberSaathi</div><div style="font-size:.78rem;color:#93aac3">Digital safety companion</div></div>""",unsafe_allow_html=True)
     selected=st.radio("NAVIGATION",PAGES,key="navigation",label_visibility="collapsed")
@@ -132,40 +136,377 @@ if selected == "Home":
         '</div>',
         unsafe_allow_html=True
     )
-elif selected=="AI Scam Scanner":
-    st.markdown('<div class="eyebrow">ANALYZE · UNDERSTAND · VERIFY</div>',unsafe_allow_html=True)
-    st.title("AI Scam Scanner")
-    st.markdown('<div class="card-copy">Paste a message or suspicious text. Review indicators and safer next steps.</div>',unsafe_allow_html=True)
-    text=st.text_area("Message to analyze",height=170,placeholder="Paste suspicious SMS, WhatsApp message, email or text…")
-    a,b=st.columns([1,4])
-    with a: clicked=st.button("Analyze message",type="primary",use_container_width=True)
-    with b: st.caption("Avoid entering passwords, OTPs, PINs or sensitive personal information.")
-    if clicked:
-        if not text.strip(): st.warning("Please paste some text to analyze.")
-        else:
-            with st.spinner("Reviewing warning signs…"): result=RiskAnalyzer().evaluate_text(text)
-            level=result.get("risk_level","UNKNOWN"); score=result.get("risk_score",result.get("composite_score",0))
-            accent={"HIGH":"#ff8f9f","SUSPICIOUS":"#ffd27a","CAUTION":"#ffd27a","LOW":"#69e0b6"}.get(level,"#98abc1")
-            summary=html.escape(str(result.get("summary","")))
-            st.markdown(f'<div class="glass-card"><div class="eyebrow">RISK INDICATOR</div><div style="font-size:2rem;font-weight:850;color:{accent};margin:.4rem 0">{html.escape(str(level))}</div><div style="font-size:1.4rem;font-weight:750">{html.escape(str(score))} / 100</div><div class="card-copy">{summary}</div></div>',unsafe_allow_html=True)
-            st.progress(min(max(float(score)/100,0),1))
-            st.markdown("### What triggered the warning?")
-            indicators=result.get("indicators",[])
-            if indicators:
-                for ind in indicators:
-                    title=html.escape(str(ind.get("title","Warning sign"))); evidence=html.escape(str(ind.get("evidence","Not available"))); explanation=html.escape(str(ind.get("explanation","")))
-                    st.markdown(f'<div class="glass-card"><div class="card-title">{title}</div><div class="card-copy"><b>Evidence:</b> {evidence}<br><b>Why it matters:</b> {explanation}</div></div>',unsafe_allow_html=True);st.write("")
-            else: st.info("No prominent warning signs were identified. This does not guarantee the message is safe.")
-            if result.get("url_findings"):
-                st.markdown("### Link checks")
-                for f in result["url_findings"]:
-                    domain=html.escape(str(f.get("domain","Link"))); reasons="<br>".join(html.escape(str(x)) for x in f.get("reasons",[]))
-                    status="Potentially suspicious" if f.get("is_suspicious") else "No obvious structural red flags"
-                    st.markdown(f'<div class="glass-card"><div class="card-title">{domain}</div><div class="card-copy">{status}<br>{reasons}</div></div>',unsafe_allow_html=True)
-            st.markdown("### Safer next steps")
-            for rec in result.get("recommendations",[]): st.markdown(f"- {rec}")
-            st.caption(result.get("disclaimer","Automated indicators are not proof. Verify independently."))
+elif selected == "AI Scam Scanner":
 
+    st.markdown(
+        '<div class="eyebrow">SECURITY INTELLIGENCE · ANALYZE · VERIFY</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="scanner-heading">'
+        '<h1>AI Scam Scanner</h1>'
+        '<p>One message. A clearer understanding. A safer decision.</p>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.write("")
+
+    # Sample messages
+    st.markdown(
+        '<div class="scanner-section-label">TRY A SAMPLE MESSAGE</div>',
+        unsafe_allow_html=True
+    )
+
+    sample_messages = {
+        "Bank KYC alert": (
+            "Dear customer, your bank KYC has expired. "
+            "Update immediately to avoid account suspension. "
+            "Click this unfamiliar link to verify your details."
+        ),
+        "Job offer": (
+            "Congratulations! You have been selected for a work-from-home job. "
+            "Earn high daily income. Pay a registration fee to start immediately."
+        ),
+        "Electricity alert": (
+            "Your electricity connection will be disconnected tonight "
+            "due to pending payment. Call this personal number immediately."
+        ),
+        "Normal message": (
+            "Hi, our college project meeting is scheduled for tomorrow at 10 AM. "
+            "Please bring your laptop."
+        )
+    }
+
+    sample_cols = st.columns(4)
+
+    for i, (sample_name, sample_text) in enumerate(sample_messages.items()):
+        with sample_cols[i]:
+            if st.button(
+                sample_name,
+                use_container_width=True,
+                key=f"sample_{i}"
+            ):
+                st.session_state.scanner_input = sample_text
+                st.session_state.scanner_result = None
+                st.rerun()
+
+    st.write("")
+
+    # Main scanner glass panel
+    st.markdown(
+        '<div class="scanner-panel-header">'
+        '<div>'
+        '<div class="scanner-panel-title">Message intelligence</div>'
+        '<div class="scanner-panel-subtitle">'
+        'Inspect suspicious messages, emails, SMS or other text'
+        '</div>'
+        '</div>'
+        '<div class="scanner-badge">✦ AI ANALYSIS</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    text = st.text_area(
+        "Message to analyze",
+        key="scanner_input",
+        height=220,
+        placeholder=(
+            "Paste the message here...\n\n"
+            "Example: Your bank account will be blocked. "
+            "Click this link immediately to update your KYC."
+        ),
+        label_visibility="collapsed"
+    )
+
+    character_count = len(text)
+
+    st.caption(f"{character_count:,} characters")
+
+    st.markdown(
+        '<div class="scanner-safety-note">'
+        '🛡️ <b>Privacy reminder:</b> Never paste passwords, OTPs, '
+        'PINs or highly sensitive personal information.'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.write("")
+
+    analyze_col, clear_col, info_col = st.columns([1.3, 0.8, 2])
+
+    with analyze_col:
+        clicked = st.button(
+            "✦ Analyze message",
+            type="primary",
+            use_container_width=True,
+            key="scanner_analyze"
+        )
+
+    with clear_col:
+        clear_clicked = st.button(
+            "Clear",
+            use_container_width=True,
+            key="scanner_clear"
+        )
+
+    with info_col:
+        st.caption(
+            "Analysis identifies warning signs. "
+            "It cannot guarantee whether a message is genuine."
+        )
+
+    if clear_clicked:
+        st.session_state.scanner_input = ""
+        st.session_state.scanner_result = None
+        st.rerun()
+
+    # Run analysis
+    if clicked:
+
+        if not text.strip():
+            st.warning("Please enter a message before starting the analysis.")
+
+        else:
+
+            try:
+                with st.spinner("Examining message patterns and warning signs..."):
+
+                    result = RiskAnalyzer().evaluate_text(text)
+
+                st.session_state.scanner_result = result
+
+            except Exception as e:
+
+                st.error(
+                    "We couldn't complete the analysis. "
+                    "Please try again."
+                )
+
+                st.exception(e)
+
+    # Display saved results
+    result = st.session_state.get("scanner_result")
+
+    if result:
+
+        st.write("")
+        st.markdown("---")
+        st.markdown(
+            '<div class="eyebrow">ANALYSIS COMPLETE</div>',
+            unsafe_allow_html=True
+        )
+
+        st.markdown("## Security assessment")
+
+        level = str(result.get("risk_level", "UNKNOWN")).upper()
+
+        score = result.get(
+            "risk_score",
+            result.get("composite_score", 0)
+        )
+
+        try:
+            score = float(score)
+        except (ValueError, TypeError):
+            score = 0
+
+        score = max(0, min(100, score))
+
+        risk_colors = {
+            "HIGH": "#FF7188",
+            "SUSPICIOUS": "#FFB86B",
+            "CAUTION": "#FFD166",
+            "LOW": "#65E6B4",
+            "UNKNOWN": "#9CB4CD"
+        }
+
+        risk_color = risk_colors.get(level, "#9CB4CD")
+
+        summary = html.escape(
+            str(result.get("summary", "No summary available."))
+        )
+
+        # Main result panel
+        st.markdown(
+            f'<div class="risk-result-panel">'
+            f'<div class="risk-result-top">'
+            f'<div>'
+            f'<div class="risk-label">DETECTED RISK LEVEL</div>'
+            f'<div class="risk-level" style="color:{risk_color}">'
+            f'{html.escape(level)}'
+            f'</div>'
+            f'</div>'
+            f'<div class="risk-score-container">'
+            f'<div class="risk-score">{score:.0f}'
+            f'<span>/100</span></div>'
+            f'<div class="risk-score-label">RISK INDICATOR SCORE</div>'
+            f'</div>'
+            f'</div>'
+            f'<div class="risk-summary">{summary}</div>'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+
+        st.progress(score / 100)
+
+        st.caption(
+            "The score represents detected indicators, "
+            "not a guaranteed probability of fraud."
+        )
+
+        st.write("")
+
+        # Indicators
+        st.markdown(
+            '<div class="eyebrow">EXPLAINABLE INTELLIGENCE</div>',
+            unsafe_allow_html=True
+        )
+
+        st.markdown("### What triggered the assessment?")
+
+        indicators = result.get("indicators", [])
+
+        if indicators:
+
+            for i, ind in enumerate(indicators):
+
+                title = html.escape(
+                    str(ind.get("title", "Warning indicator"))
+                )
+
+                evidence = html.escape(
+                    str(ind.get("evidence", "Not available"))
+                )
+
+                explanation = html.escape(
+                    str(ind.get("explanation", ""))
+                )
+
+                st.markdown(
+                    f'<div class="indicator-card">'
+                    f'<div class="indicator-header">'
+                    f'<div class="indicator-number">{i + 1:02}</div>'
+                    f'<div class="indicator-title">{title}</div>'
+                    f'</div>'
+                    f'<div class="indicator-evidence">'
+                    f'<span class="indicator-label">MESSAGE EVIDENCE</span>'
+                    f'<div>{evidence}</div>'
+                    f'</div>'
+                    f'<div class="indicator-explanation">'
+                    f'<span class="indicator-label">WHY IT MATTERS</span>'
+                    f'<div>{explanation}</div>'
+                    f'</div>'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
+
+                st.write("")
+
+        else:
+
+            st.info(
+                "No prominent warning indicators were identified. "
+                "However, the absence of indicators does not prove "
+                "that a message is safe."
+            )
+
+        # URL findings
+        url_findings = result.get("url_findings", [])
+
+        if url_findings:
+
+            st.markdown("---")
+            st.markdown("### 🔗 Link intelligence")
+
+            for finding in url_findings:
+
+                domain = html.escape(
+                    str(finding.get("domain", "Unknown link"))
+                )
+
+                reasons = finding.get("reasons", [])
+
+                reasons_html = "<br>".join(
+                    html.escape(str(reason))
+                    for reason in reasons
+                )
+
+                suspicious = finding.get("is_suspicious", False)
+
+                status = (
+                    "⚠ Potentially suspicious"
+                    if suspicious
+                    else "✓ No obvious structural red flags"
+                )
+
+                status_color = (
+                    "#FFB86B"
+                    if suspicious
+                    else "#65E6B4"
+                )
+
+                st.markdown(
+                    f'<div class="link-result-card">'
+                    f'<div class="link-domain">{domain}</div>'
+                    f'<div style="color:{status_color};font-weight:700">'
+                    f'{status}'
+                    f'</div>'
+                    f'<div class="card-copy">{reasons_html}</div>'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
+
+                st.write("")
+
+        # Recommendations
+        st.markdown("---")
+
+        st.markdown(
+            '<div class="eyebrow">YOUR NEXT MOVE</div>',
+            unsafe_allow_html=True
+        )
+
+        st.markdown("### Recommended safety actions")
+
+        recommendations = result.get("recommendations", [])
+
+        if recommendations:
+
+            for recommendation in recommendations:
+
+                st.markdown(
+                    f'<div class="recommendation-card">'
+                    f'<span class="recommendation-icon">✓</span>'
+                    f'<span>{html.escape(str(recommendation))}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
+
+        else:
+
+            st.info(
+                "Verify unexpected requests independently "
+                "before sharing information or making payments."
+            )
+
+        # Disclaimer
+        disclaimer = result.get(
+            "disclaimer",
+            "Automated indicators are not proof. Verify independently."
+        )
+
+        st.write("")
+
+        st.markdown(
+            f'<div class="scanner-disclaimer">'
+            f'🛡️ {html.escape(str(disclaimer))}'
+            f'</div>',
+            unsafe_allow_html=True
+        )
 elif selected=="Cyber Academy":
     st.markdown('<div class="eyebrow">LEARN · PRACTISE · BUILD CONFIDENCE</div>',unsafe_allow_html=True);st.title("Cyber Academy");render_awareness_tab()
 else:
