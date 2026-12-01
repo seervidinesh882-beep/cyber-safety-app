@@ -20,27 +20,118 @@ with st.sidebar:
 def card(title,copy,icon):
     st.markdown(f'<div class="glass-card"><div style="font-size:1.45rem">{icon}</div><div class="card-title">{title}</div><div class="card-copy">{copy}</div></div>',unsafe_allow_html=True)
 
-if selected=="Home":
-    st.markdown("""<section class="hero"><div class="eyebrow">YOUR DIGITAL SAFETY COMPANION</div><div class="hero-title">Stay alert.<br>Stay protected.</div><div class="hero-copy">Understand suspicious messages, learn how scams work, and know what to do when something doesn't feel right.</div><div style="margin-top:1.15rem"><span class="pill">AI-assisted · Explainable · Accessible</span></div></section>""",unsafe_allow_html=True)
-    st.write("")
-    cols=st.columns(3)
-    for col,(title,copy,icon) in zip(cols,[("Detect","Check suspicious messages and links.","🔎"),("Learn","Practise spotting common scam patterns.","🎓"),("Respond","Find practical next steps and support.","🧭")]):
-        with col: card(title,copy,icon)
-    st.write("");st.markdown("### Your safety toolkit")
-    c1,c2=st.columns(2)
-    with c1:
-        card("AI Scam Scanner","Analyze suspicious messages and review warning signs with clear explanations.","🔎")
-        if st.button("Open scanner →",use_container_width=True,key="home_scanner"): st.session_state.navigation="AI Scam Scanner";st.rerun()
-    with c2:
-        card("Cyber Academy","Learn through realistic scenarios, case studies and quick knowledge checks.","🎓")
-        if st.button("Start learning →",use_container_width=True,key="home_academy"): st.session_state.navigation="Cyber Academy";st.rerun()
-    c3,c4=st.columns(2)
-    with c3:
-        card("Emergency Help","Find prioritized guidance if you suspect you have been affected by fraud.","🧭")
-        if st.button("Get help →",use_container_width=True,key="home_help"): st.session_state.navigation="Emergency Help";st.rerun()
-    with c4: card("Pause before acting","Verify unexpected requests through an official channel you find independently.","💡")
-    st.divider();st.caption("CyberSaathi is an educational decision-support tool. It cannot guarantee that a message is safe or fraudulent.")
+if selected == "Home":
 
+    st.markdown(
+        '<div class="dashboard-hero">'
+        '<div class="hero-left">'
+        '<div class="eyebrow">DIGITAL SAFETY INTELLIGENCE</div>'
+        '<h1 class="dashboard-heading">Your digital world.<br><span>Your safety, simplified.</span></h1>'
+        '<p class="dashboard-description">Detect suspicious messages, understand digital threats, and take confident action with your personal safety companion.</p>'
+        '<div class="hero-tags">'
+        '<span>✦ AI-powered analysis</span>'
+        '<span>✦ Learn to recognize scams</span>'
+        '<span>✦ Guided protection</span>'
+        '</div></div>'
+        '<div class="hero-visual">'
+        '<div class="shield-glow"></div>'
+        '<div class="shield-orbit orbit-one"></div>'
+        '<div class="shield-orbit orbit-two"></div>'
+        '<div class="shield-core">'
+        '<div class="shield-icon">🛡️</div>'
+        '<div class="shield-status">PROTECTION</div>'
+        '<div class="shield-status-value">ACTIVE</div>'
+        '</div></div></div>',
+        unsafe_allow_html=True
+    )
+
+    st.write("")
+
+    st.markdown(
+        '<div class="section-heading">'
+        '<div class="eyebrow">YOUR SAFETY TOOLKIT</div>'
+        '<h2>Everything you need to stay alert.</h2>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    col1, col2, col3 = st.columns(3, gap="medium")
+
+    with col1:
+        st.markdown(
+            '<div class="dashboard-feature">'
+            '<div class="feature-top">'
+            '<div class="feature-symbol blue">⌕</div>'
+            '<span class="feature-label">DETECT</span>'
+            '</div>'
+            '<h3>AI Scam Scanner</h3>'
+            '<p>Analyze suspicious messages and discover the warning signs hidden in them.</p>'
+            '<div class="feature-bottom">Message intelligence</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+
+        if st.button("Scan a message →", use_container_width=True, key="d2_scan"):
+            st.session_state.navigation = "AI Scam Scanner"
+            st.rerun()
+
+    with col2:
+        st.markdown(
+            '<div class="dashboard-feature">'
+            '<div class="feature-top">'
+            '<div class="feature-symbol purple">✦</div>'
+            '<span class="feature-label">LEARN</span>'
+            '</div>'
+            '<h3>Cyber Academy</h3>'
+            '<p>Build awareness through real-world scam examples, interactive quizzes and practical learning.</p>'
+            '<div class="feature-bottom">Knowledge & awareness</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+
+        if st.button("Explore academy →", use_container_width=True, key="d2_academy"):
+            st.session_state.navigation = "Cyber Academy"
+            st.rerun()
+
+    with col3:
+        st.markdown(
+            '<div class="dashboard-feature">'
+            '<div class="feature-top">'
+            '<div class="feature-symbol green">↗</div>'
+            '<span class="feature-label">RESPOND</span>'
+            '</div>'
+            '<h3>Emergency Help</h3>'
+            '<p>Get clear next steps, evidence guidance and official reporting information.</p>'
+            '<div class="feature-bottom">Guided incident support</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+
+        if st.button("Get guidance →", use_container_width=True, key="d2_emergency"):
+            st.session_state.navigation = "Emergency Help"
+            st.rerun()
+
+    st.write("")
+
+    st.markdown(
+        '<div class="dashboard-trust">'
+        '<div class="trust-icon">✧</div>'
+        '<div>'
+        '<div class="trust-title">Think before you trust.</div>'
+        '<div class="trust-description">Unexpected messages, urgent requests and unfamiliar links deserve a second look. Verify through official channels.</div>'
+        '</div></div>',
+        unsafe_allow_html=True
+    )
+
+    st.write("")
+
+    st.markdown(
+        '<div class="dashboard-footer">'
+        '<span>CYBERSAATHI</span>'
+        '<span>Protect · Detect · Learn</span>'
+        '</div>',
+        unsafe_allow_html=True
+    )
 elif selected=="AI Scam Scanner":
     st.markdown('<div class="eyebrow">ANALYZE · UNDERSTAND · VERIFY</div>',unsafe_allow_html=True)
     st.title("AI Scam Scanner")
