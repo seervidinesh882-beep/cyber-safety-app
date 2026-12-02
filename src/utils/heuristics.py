@@ -1,4 +1,3 @@
-
 import re
 from urllib.parse import urlparse
 
@@ -41,7 +40,7 @@ INDICATOR_RULES = {
         ),
         "weight": 35,
         "patterns": [
-            # Sensitive information requested directly
+            # Sensitive information requested directly.
             (
                 r"\b(?:share|send|provide|submit|enter|reveal|"
                 r"disclose|tell us)\s+(?:your\s+)?"
@@ -50,7 +49,7 @@ INDICATOR_RULES = {
                 r"(?: number)?|bank details|card number)\b"
             ),
 
-            # Sensitive information followed by a request to provide it
+            # Sensitive information followed by a request to provide it.
             (
                 r"\b(?:otp|one[- ]time password|upi pin|pin|cvv|"
                 r"password|aadhaar(?: number)?|pan(?: card)?"
@@ -59,18 +58,32 @@ INDICATOR_RULES = {
                 r"reveal|disclose)\b"
             ),
 
-            # Explicit requests for account or banking details
+            # Explicit requests for account or banking details.
             (
                 r"\b(?:enter|provide|submit|update|verify|confirm)\s+"
                 r"(?:your\s+)?(?:bank|card|account)\s+details\b"
             ),
 
-            # Requests for identity or KYC documents
+            # Requests for identity or KYC documents.
             (
                 r"\b(?:upload|submit|send|share|provide)\s+"
                 r"(?:your\s+)?(?:kyc|identity|identity proof|"
                 r"aadhaar|pan)"
                 r"(?:\s+(?:document|documents|proof|card|details|copy))?\b"
+            ),
+
+            # Contextual KYC + OTP instruction. This catches wording such as
+            # "Update KYC with OTP" without flagging every ordinary OTP mention.
+            (
+                r"\b(?:update|verify|complete|reactivate|restore)\s+"
+                r"(?:your\s+)?(?:bank\s+)?kyc\b"
+                r".{0,60}\b(?:with|using|via)\s+"
+                r"(?:an?\s+)?(?:otp|one[- ]time password)\b"
+            ),
+            (
+                r"\b(?:otp|one[- ]time password)\b.{0,60}"
+                r"\b(?:to|for)\s+(?:update|verify|complete|reactivate|restore)\s+"
+                r"(?:your\s+)?(?:bank\s+)?kyc\b"
             ),
         ],
     },
@@ -213,80 +226,50 @@ def extract_evidence(
     end: int,
     max_chars: int = 260,
 ) -> str:
-    """
-    Return readable evidence around a matched indicator.
+    """Return readable evidence around a matched indicator.
 
-    Prefer the complete sentence containing the match.
-    For very long sentences, return a word-safe context window.
+    Prefer the complete sentence containing the match. For very long
+    sentences, return a word-safe context window.
     """
-
     if not text:
         return ""
 
-    # Find the closest sentence boundary before the match.
     prefix = text[:start]
+    previous_boundaries = list(re.finditer(r"[.!?](?=\s|$)|\n+", prefix))
+    sentence_start = previous_boundaries[-1].end() if previous_boundaries else 0
 
-    previous_boundaries = list(
-        re.finditer(r"[.!?](?=\s|$)|\n+", prefix)
-    )
-
-    if previous_boundaries:
-        sentence_start = previous_boundaries[-1].end()
-    else:
-        sentence_start = 0
-
-    # Find the next sentence boundary after the match.
     remaining = text[end:]
-
-    next_boundary = re.search(
-        r"[.!?](?=\s|$)|\n+",
-        remaining,
-    )
-
-    if next_boundary:
-        sentence_end = end + next_boundary.end()
-    else:
-        sentence_end = len(text)
+    next_boundary = re.search(r"[.!?](?=\s|$)|\n+", remaining)
+    sentence_end = end + next_boundary.end() if next_boundary else len(text)
 
     sentence = text[sentence_start:sentence_end].strip()
-
-    # Return the whole sentence when it is reasonably sized.
     if len(sentence) <= max_chars:
         return sentence
 
-    # Very long sentence: retain useful context around the match.
     match_length = end - start
     context_chars = max(max_chars, match_length + 40)
-
     available_context = max(0, context_chars - match_length)
-
     left_context = available_context // 2
     right_context = available_context - left_context
 
     window_start = max(sentence_start, start - left_context)
     window_end = min(sentence_end, end + right_context)
 
-    # Move the left edge to a word boundary.
     if window_start > sentence_start:
         next_space = text.find(" ", window_start, start)
-
         if next_space != -1:
             window_start = next_space + 1
 
-    # Move the right edge to a word boundary.
     if window_end < sentence_end:
         previous_space = text.rfind(" ", end, window_end)
-
         if previous_space != -1:
             window_end = previous_space
 
     excerpt = text[window_start:window_end].strip()
-
     if window_start > sentence_start:
         excerpt = "…" + excerpt
-
     if window_end < sentence_end:
-        excerpt = excerpt + "…"
+        excerpt += "…"
 
     return excerpt
 
@@ -296,10 +279,7 @@ def extract_evidence(
 # ==========================================================
 
 def analyze_urls(text: str) -> list[dict]:
-    """
-    Safely parse URLs without making network requests.
-    """
-
+    """Safely parse URLs without making network requests."""
     raw_matches = re.findall(
         r'(?:https?://|www\.)[^\s<>"{}|\\^`\[\]]+',
         text,
@@ -310,12 +290,9 @@ def analyze_urls(text: str) -> list[dict]:
     seen = set()
 
     for raw in raw_matches:
-
         cleaned = raw.rstrip(".,;:!?)\"'")
-
         if not cleaned or cleaned in seen:
             continue
-
         seen.add(cleaned)
 
         normalized = (
@@ -327,7 +304,6 @@ def analyze_urls(text: str) -> list[dict]:
         try:
             parsed = urlparse(normalized)
             host = (parsed.hostname or "").lower()
-
         except ValueError:
             continue
 
@@ -336,63 +312,40 @@ def analyze_urls(text: str) -> list[dict]:
 
         reasons = []
 
-        # 1. Raw IP address host
         if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
-            reasons.append(
-                "Uses a raw IP address instead of a registered domain name."
-            )
+            reasons.append("Uses a raw IP address instead of a registered domain name.")
 
-        # 2. URL shortener
         if host in SHORTENER_DOMAINS:
-            reasons.append(
-                "Uses a link shortener that hides the true destination website."
-            )
+            reasons.append("Uses a link shortener that hides the true destination website.")
 
-        # 3. Direct executable or APK download
-        if parsed.path.lower().endswith(
-            (".apk", ".exe", ".zip", ".scr")
-        ):
+        if parsed.path.lower().endswith((".apk", ".exe", ".zip", ".scr")):
             reasons.append(
                 "Points directly to a downloadable file, "
                 "which can potentially install harmful software."
             )
 
-        # 4. Uncommon or high-abuse top-level domain
         if host.endswith(HIGH_RISK_TLDS):
             reasons.append(
-                f"Uses an uncommon domain extension "
-                f"({host.split('.')[-1]}) that may be associated "
-                "with disposable scam websites."
+                f"Uses an uncommon domain extension ({host.split('.')[-1]}) "
+                "that may be associated with disposable scam websites."
             )
 
-        # 5. Insecure HTTP scheme
         if cleaned.lower().startswith("http://"):
-            reasons.append(
-                "Uses unencrypted HTTP instead of HTTPS."
-            )
+            reasons.append("Uses unencrypted HTTP instead of HTTPS.")
 
-        # 6. Brand keyword in a non-official domain
         is_official = any(
             host == domain or host.endswith(f".{domain}")
             for domain in OFFICIAL_DOMAINS
         )
 
         if not is_official:
-
-            matched_brands = [
-                brand.upper()
-                for brand in BRAND_KEYWORDS
-                if brand in host
-            ]
-
+            matched_brands = [brand.upper() for brand in BRAND_KEYWORDS if brand in host]
             if matched_brands:
                 reasons.append(
-                    f"Contains brand name "
-                    f"({', '.join(matched_brands)}) inside a "
+                    f"Contains brand name ({', '.join(matched_brands)}) inside a "
                     f"non-official domain ({host})."
                 )
 
-        # 7. Excessively deep subdomain structure
         if len(host.split(".")) >= 4 and not is_official:
             reasons.append(
                 "Has an unusually deep subdomain structure "
@@ -421,14 +374,8 @@ def analyze_urls(text: str) -> list[dict]:
 # ==========================================================
 
 def analyze_heuristics(text: str) -> dict:
-    """
-    Extract explainable text indicators and safe URL findings.
-
-    Maintains the output structure expected by RiskAnalyzer.
-    """
-
+    """Extract explainable text indicators and safe URL findings."""
     if not text or not text.strip():
-
         return {
             "indicators": [],
             "url_findings": [],
@@ -440,41 +387,18 @@ def analyze_heuristics(text: str) -> dict:
     indicators = []
     total_weight = 0
 
-    # ------------------------------------------------------
-    # 1. Text-based indicator detection
-    # ------------------------------------------------------
-
+    # 1. Text-based indicator detection.
     for ind_type, rule in INDICATOR_RULES.items():
-
         matched_spans = []
-
         for pattern in rule["patterns"]:
-
-            # Match against the original text so character offsets
-            # always correspond to the original string.
-            for match in re.finditer(
-                pattern,
-                text,
-                flags=re.IGNORECASE,
-            ):
-
+            for match in re.finditer(pattern, text, flags=re.IGNORECASE):
                 matched_spans.append(match)
 
         if not matched_spans:
             continue
 
-        # Use the earliest match in the original message.
-        best_match = min(
-            matched_spans,
-            key=lambda item: item.start(),
-        )
-
-        evidence = extract_evidence(
-            text,
-            best_match.start(),
-            best_match.end(),
-        )
-
+        best_match = min(matched_spans, key=lambda item: item.start())
+        evidence = extract_evidence(text, best_match.start(), best_match.end())
         total_weight += rule["weight"]
 
         indicators.append({
@@ -484,60 +408,34 @@ def analyze_heuristics(text: str) -> dict:
             "explanation": rule["explanation"],
         })
 
-    # ------------------------------------------------------
-    # 2. URL detection
-    # ------------------------------------------------------
-
+    # 2. URL detection.
     url_findings = analyze_urls(text)
+    suspicious_links = [item["url"] for item in url_findings if item["is_suspicious"]]
+    raw_urls = [item["url"] for item in url_findings]
 
-    suspicious_links = [
-        item["url"]
-        for item in url_findings
-        if item["is_suspicious"]
-    ]
-
-    raw_urls = [
-        item["url"]
-        for item in url_findings
-    ]
-
-    # ------------------------------------------------------
-    # 3. URL indicator creation
-    # ------------------------------------------------------
-
+    # 3. URL indicator creation.
     if suspicious_links:
-
         total_weight += 35
-
         indicators.append({
             "type": "suspicious_link",
             "title": "Suspicious link structure detected",
             "evidence": suspicious_links[0],
             "explanation": (
-                "The link uses a shortener, unencrypted HTTP, "
-                "raw IP address, or a potentially deceptive "
-                "non-official domain."
+                "The link uses a shortener, unencrypted HTTP, raw IP address, "
+                "or a potentially deceptive non-official domain."
             ),
         })
-
     elif raw_urls:
-
         total_weight += 10
-
         indicators.append({
             "type": "link_present",
             "title": "Contains an external web link",
             "evidence": raw_urls[0],
             "explanation": (
-                "Messages urging you to open embedded links "
-                "should be verified through an official app "
-                "or website."
+                "Messages urging you to open embedded links should be verified "
+                "through an official app or website."
             ),
         })
-
-    # ------------------------------------------------------
-    # 4. Return existing analyzer-compatible structure
-    # ------------------------------------------------------
 
     return {
         "indicators": indicators,
