@@ -1,446 +1,179 @@
+from __future__ import annotations
 import re
-from urllib.parse import urlparse
+from src.utils.url_inspector import extract_and_inspect_urls
 
-
-# ==========================================================
-# CYBERSAATHI — EXPLAINABLE RISK INDICATOR RULES
-# ==========================================================
-
-INDICATOR_RULES = {
-    "urgency": {
-        "title": "Pressure to act quickly",
-        "explanation": (
-            "Scammers create artificial deadlines or fear of account "
-            "suspension so you act before verifying."
-        ),
-        "weight": 20,
-        "patterns": [
-            r"\bimmediately\b",
-            r"\burgent(?:ly)?\b",
-            r"\bblocked\b",
-            r"\bsuspended\b",
-            r"\bpenalty\b",
-            r"\bdisconnected\b",
-            r"\barrest\b",
-            r"\bwarrant\b",
-            r"\b24 hours\b",
-            r"\btoday\b",
-            r"\bexpir(?:y|es|ing)\b",
-            r"\bwithin \d+ hours?\b",
-        ],
-    },
-
-    "sensitive_info": {
-        "title": "Request for sensitive details or credentials",
-        "explanation": (
-            "Requests to share OTPs, UPI PINs, passwords, CVVs, "
-            "bank details or identity documents through messages "
-            "should be treated as suspicious. Never disclose these "
-            "details to an unverified person."
-        ),
-        "weight": 35,
-        "patterns": [
-            # Sensitive information requested directly.
-            (
-                r"\b(?:share|send|provide|submit|enter|reveal|"
-                r"disclose|tell us)\s+(?:your\s+)?"
-                r"(?:otp|one[- ]time password|upi pin|pin|cvv|"
-                r"password|aadhaar(?: number)?|pan(?: card)?"
-                r"(?: number)?|bank details|card number)\b"
-            ),
-
-            # Sensitive information followed by a request to provide it.
-            (
-                r"\b(?:otp|one[- ]time password|upi pin|pin|cvv|"
-                r"password|aadhaar(?: number)?|pan(?: card)?"
-                r"(?: number)?|bank details|card number)\b"
-                r".{0,45}\b(?:share|send|provide|submit|enter|"
-                r"reveal|disclose)\b"
-            ),
-
-            # Explicit requests for account or banking details.
-            (
-                r"\b(?:enter|provide|submit|update|verify|confirm)\s+"
-                r"(?:your\s+)?(?:bank|card|account)\s+details\b"
-            ),
-
-            # Requests for identity or KYC documents.
-            (
-                r"\b(?:upload|submit|send|share|provide)\s+"
-                r"(?:your\s+)?(?:kyc|identity|identity proof|"
-                r"aadhaar|pan)"
-                r"(?:\s+(?:document|documents|proof|card|details|copy))?\b"
-            ),
-
-            # Contextual KYC + OTP instruction. This catches wording such as
-            # "Update KYC with OTP" without flagging every ordinary OTP mention.
-            (
-                r"\b(?:update|verify|complete|reactivate|restore)\s+"
-                r"(?:your\s+)?(?:bank\s+)?kyc\b"
-                r".{0,60}\b(?:with|using|via)\s+"
-                r"(?:an?\s+)?(?:otp|one[- ]time password)\b"
-            ),
-            (
-                r"\b(?:otp|one[- ]time password)\b.{0,60}"
-                r"\b(?:to|for)\s+(?:update|verify|complete|reactivate|restore)\s+"
-                r"(?:your\s+)?(?:bank\s+)?kyc\b"
-            ),
-        ],
-    },
-
-    "financial_lure": {
-        "title": "Unrealistic financial reward or easy income offer",
-        "explanation": (
-            "Promises of guaranteed profits, free prizes or "
-            "high-paying part-time tasks are common bait in "
-            "advance-fee and task scams."
-        ),
-        "weight": 25,
-        "patterns": [
-            r"\blottery\b",
-            r"\bprize\b",
-            r"\bcashback\b",
-            r"\bpart[- ]time job\b",
-            r"\bearn (?:rs|inr|₹|\$)\b",
-            r"\bfree recharge\b",
-            r"\bguaranteed return\b",
-            r"\bdouble your money\b",
-            r"\bclaim your reward\b",
-            r"\bwork from home\b",
-        ],
-    },
-
-    "impersonation": {
-        "title": "Possible authority or brand impersonation",
-        "explanation": (
-            "Messages claiming to be from banks, police, customs "
-            "or tax authorities may use official names to build "
-            "false trust. Verify the sender independently."
-        ),
-        "weight": 20,
-        "patterns": [
-            r"\brbi\b",
-            r"\bsbi\b",
-            r"\bhdfc\b",
-            r"\bicici\b",
-            r"\bincome tax\b",
-            r"\bcustoms\b",
-            r"\bcbi\b",
-            r"\bcyber cell\b",
-            r"\btrai\b",
-            r"\bepfo\b",
-            r"\bcustomer care\b",
-            r"\bhead office\b",
-        ],
-    },
-
-    "suspicious_action": {
-        "title": "Unusual payment, link or remote-access instruction",
-        "explanation": (
-            "Requests to follow unfamiliar links, install APK files, "
-            "use remote-access tools, pay upfront fees, scan QR codes "
-            "to receive money or contact unverified personal numbers "
-            "should be independently checked."
-        ),
-        "weight": 30,
-        "patterns": [
-            r"\banydesk\b",
-            r"\bteamviewer\b",
-            r"\bquicksupport\b",
-            r"\bdownload apk\b",
-            r"\binstall app\b",
-            r"\bscan (?:this )?qr\b",
-            r"\bpay registration fee\b",
-            r"\bprocessing fee\b",
-            r"\bclick (?:the|this) (?:unfamiliar |suspicious )?link\b",
-            r"\bcall (?:this|the) (?:personal|private|mobile) (?:phone )?number\b",
-        ],
-    },
+URGENCY_KEYWORDS = {
+    "urgent",
+    "immediately",
+    "suspended",
+    "blocked",
+    "frozen",
+    "unverified",
+    "within 2 hours",
+    "within 24 hours",
+    "expire",
+    "expired",
+    "final warning",
+    "account on hold",
+    "deactivated",
+    "kyc pending",
+    "update kyc",
+    "action required",
+    "verify now",
 }
 
-
-# ==========================================================
-# URL ANALYSIS CONFIGURATION
-# ==========================================================
-
-SHORTENER_DOMAINS = {
-    "bit.ly",
-    "tinyurl.com",
-    "is.gd",
-    "t.co",
-    "rb.gy",
-    "cutt.ly",
-    "shorturl.at",
+FINANCIAL_LURE_KEYWORDS = {
+    "won",
+    "winner",
+    "lottery",
+    "cashback",
+    "prize",
+    "jackpot",
+    "guaranteed returns",
+    "double your money",
+    "earn rs",
+    "work from home",
+    "part-time job",
+    "registration fee",
+    "processing fee",
+    "free gift",
+    "claim reward",
 }
 
-HIGH_RISK_TLDS = (
-    ".xyz",
-    ".top",
-    ".buzz",
-    ".click",
-    ".loan",
-    ".tk",
-    ".ml",
-    ".ga",
-    ".cf",
-)
+SENSITIVE_INFO_KEYWORDS = {
+    "otp",
+    "one time password",
+    "upi pin",
+    "mpin",
+    "cvv",
+    "card number",
+    "netbanking password",
+    "share pan",
+    "pan card",
+    "aadhaar",
+    "bank details",
+}
 
-BRAND_KEYWORDS = (
+SUSPICIOUS_ACTION_KEYWORDS = {
+    "install apk",
+    "download apk",
+    "anydesk",
+    "teamviewer",
+    "quicksupport",
+    "screen share",
+    "scan qr to receive",
+    "approve collect request",
+}
+
+IMPERSONATION_KEYWORDS = {
     "sbi",
     "hdfc",
     "icici",
-    "axis",
-    "paytm",
-    "phonepe",
-    "gpay",
+    "axis bank",
+    "kotak",
+    "pnb",
     "rbi",
+    "npci",
     "uidai",
+    "income tax",
+    "epfo",
     "irctc",
-    "amazon",
-    "flipkart",
-)
-
-OFFICIAL_DOMAINS = {
-    "sbi.co.in",
-    "onlinesbi.sbi",
-    "hdfcbank.com",
-    "icicibank.com",
-    "axisbank.com",
-    "paytm.com",
-    "phonepe.com",
-    "rbi.org.in",
-    "uidai.gov.in",
-    "irctc.co.in",
-    "amazon.in",
-    "flipkart.com",
+    "india post",
+    "customs",
+    "trai",
 }
 
 
-# ==========================================================
-# EVIDENCE EXTRACTION
-# ==========================================================
+def analyze_heuristics(text: str, resolve_redirects: bool = False) -> dict:
+    lowered = text.lower()
+    indicators: list[dict] = []
+    score = 0
 
-def extract_evidence(
-    text: str,
-    start: int,
-    end: int,
-    max_chars: int = 260,
-) -> str:
-    """Return readable evidence around a matched indicator.
-
-    Prefer the complete sentence containing the match. For very long
-    sentences, return a word-safe context window.
-    """
-    if not text:
-        return ""
-
-    prefix = text[:start]
-    previous_boundaries = list(re.finditer(r"[.!?](?=\s|$)|\n+", prefix))
-    sentence_start = previous_boundaries[-1].end() if previous_boundaries else 0
-
-    remaining = text[end:]
-    next_boundary = re.search(r"[.!?](?=\s|$)|\n+", remaining)
-    sentence_end = end + next_boundary.end() if next_boundary else len(text)
-
-    sentence = text[sentence_start:sentence_end].strip()
-    if len(sentence) <= max_chars:
-        return sentence
-
-    match_length = end - start
-    context_chars = max(max_chars, match_length + 40)
-    available_context = max(0, context_chars - match_length)
-    left_context = available_context // 2
-    right_context = available_context - left_context
-
-    window_start = max(sentence_start, start - left_context)
-    window_end = min(sentence_end, end + right_context)
-
-    if window_start > sentence_start:
-        next_space = text.find(" ", window_start, start)
-        if next_space != -1:
-            window_start = next_space + 1
-
-    if window_end < sentence_end:
-        previous_space = text.rfind(" ", end, window_end)
-        if previous_space != -1:
-            window_end = previous_space
-
-    excerpt = text[window_start:window_end].strip()
-    if window_start > sentence_start:
-        excerpt = "…" + excerpt
-    if window_end < sentence_end:
-        excerpt += "…"
-
-    return excerpt
-
-
-# ==========================================================
-# URL ANALYSIS
-# ==========================================================
-
-def analyze_urls(text: str) -> list[dict]:
-    """Safely parse URLs without making network requests."""
-    raw_matches = re.findall(
-        r'(?:https?://|www\.)[^\s<>"{}|\\^`\[\]]+',
-        text,
-        flags=re.IGNORECASE,
-    )
-
-    findings = []
-    seen = set()
-
-    for raw in raw_matches:
-        cleaned = raw.rstrip(".,;:!?)\"'")
-        if not cleaned or cleaned in seen:
-            continue
-        seen.add(cleaned)
-
-        normalized = (
-            cleaned
-            if cleaned.lower().startswith(("http://", "https://"))
-            else f"http://{cleaned}"
-        )
-
-        try:
-            parsed = urlparse(normalized)
-            host = (parsed.hostname or "").lower()
-        except ValueError:
-            continue
-
-        if not host:
-            continue
-
-        reasons = []
-
-        if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
-            reasons.append("Uses a raw IP address instead of a registered domain name.")
-
-        if host in SHORTENER_DOMAINS:
-            reasons.append("Uses a link shortener that hides the true destination website.")
-
-        if parsed.path.lower().endswith((".apk", ".exe", ".zip", ".scr")):
-            reasons.append(
-                "Points directly to a downloadable file, "
-                "which can potentially install harmful software."
-            )
-
-        if host.endswith(HIGH_RISK_TLDS):
-            reasons.append(
-                f"Uses an uncommon domain extension ({host.split('.')[-1]}) "
-                "that may be associated with disposable scam websites."
-            )
-
-        if cleaned.lower().startswith("http://"):
-            reasons.append("Uses unencrypted HTTP instead of HTTPS.")
-
-        is_official = any(
-            host == domain or host.endswith(f".{domain}")
-            for domain in OFFICIAL_DOMAINS
-        )
-
-        if not is_official:
-            matched_brands = [brand.upper() for brand in BRAND_KEYWORDS if brand in host]
-            if matched_brands:
-                reasons.append(
-                    f"Contains brand name ({', '.join(matched_brands)}) inside a "
-                    f"non-official domain ({host})."
-                )
-
-        if len(host.split(".")) >= 4 and not is_official:
-            reasons.append(
-                "Has an unusually deep subdomain structure "
-                "that may disguise the actual destination."
-            )
-
-        findings.append({
-            "url": cleaned,
-            "domain": host,
-            "is_suspicious": len(reasons) > 0,
-            "reasons": (
-                reasons
-                if reasons
-                else [
-                    "No obvious structural URL red flags detected; "
-                    "still verify the domain before signing in."
-                ]
-            ),
-        })
-
-    return findings
-
-
-# ==========================================================
-# MAIN HEURISTIC ANALYSIS
-# ==========================================================
-
-def analyze_heuristics(text: str) -> dict:
-    """Extract explainable text indicators and safe URL findings."""
-    if not text or not text.strip():
-        return {
-            "indicators": [],
-            "url_findings": [],
-            "heuristic_score": 0,
-            "raw_urls": [],
-            "suspicious_links": [],
-        }
-
-    indicators = []
-    total_weight = 0
-
-    # 1. Text-based indicator detection.
-    for ind_type, rule in INDICATOR_RULES.items():
-        matched_spans = []
-        for pattern in rule["patterns"]:
-            for match in re.finditer(pattern, text, flags=re.IGNORECASE):
-                matched_spans.append(match)
-
-        if not matched_spans:
-            continue
-
-        best_match = min(matched_spans, key=lambda item: item.start())
-        evidence = extract_evidence(text, best_match.start(), best_match.end())
-        total_weight += rule["weight"]
-
-        indicators.append({
-            "type": ind_type,
-            "title": rule["title"],
-            "evidence": evidence,
-            "explanation": rule["explanation"],
-        })
-
-    # 2. URL detection.
-    url_findings = analyze_urls(text)
-    suspicious_links = [item["url"] for item in url_findings if item["is_suspicious"]]
+    # 1. Automatic URL extraction + 3-Tier Official-First inspection
+    url_findings = extract_and_inspect_urls(text, resolve_redirects=resolve_redirects)
     raw_urls = [item["url"] for item in url_findings]
+    suspicious_links = [item["url"] for item in url_findings if item.get("risk") == "high"]
 
-    # 3. URL indicator creation.
+    # Also treat unencrypted http:// links accompanied by urgency/action prompts as suspicious
+    insecure_action_links = [
+        item["url"]
+        for item in url_findings
+        if item.get("is_official") is not True
+        and item["url"].lower().startswith("http://")
+        and re.search(r"\b(tap|click|verify|unlock|claim|update|login|kyc|frozen|suspended)\b", lowered)
+    ]
+    for link in insecure_action_links:
+        if link not in suspicious_links:
+            suspicious_links.append(link)
+
     if suspicious_links:
-        total_weight += 35
+        score += 45
         indicators.append({
             "type": "suspicious_link",
-            "title": "Suspicious link structure detected",
-            "evidence": suspicious_links[0],
-            "explanation": (
-                "The link uses a shortener, unencrypted HTTP, raw IP address, "
-                "or a potentially deceptive non-official domain."
-            ),
+            "title": "Unofficial or Insecure Action URL Detected",
+            "severity": "high",
+            "evidence": ", ".join(suspicious_links),
         })
-    elif raw_urls:
-        total_weight += 10
+
+    # 2. Urgency & Account Threat Signals
+    urgency_hits = [kw for kw in URGENCY_KEYWORDS if kw in lowered]
+    if urgency_hits:
+        score += min(15 * len(urgency_hits), 30)
         indicators.append({
-            "type": "link_present",
-            "title": "Contains an external web link",
-            "evidence": raw_urls[0],
-            "explanation": (
-                "Messages urging you to open embedded links should be verified "
-                "through an official app or website."
-            ),
+            "type": "urgency",
+            "title": "High-Pressure Urgency Language",
+            "severity": "medium",
+            "evidence": ", ".join(urgency_hits[:4]),
+        })
+
+    # 3. Financial Lures & Job/Lottery Scams
+    lure_hits = [kw for kw in FINANCIAL_LURE_KEYWORDS if kw in lowered]
+    if lure_hits:
+        score += min(18 * len(lure_hits), 36)
+        indicators.append({
+            "type": "financial_lure",
+            "title": "Financial Lure or Upfront Fee Pattern",
+            "severity": "high",
+            "evidence": ", ".join(lure_hits[:4]),
+        })
+
+    # 4. Sensitive Credential / OTP Harvesting
+    sensitive_hits = [kw for kw in SENSITIVE_INFO_KEYWORDS if kw in lowered]
+    if sensitive_hits:
+        score += min(20 * len(sensitive_hits), 35)
+        indicators.append({
+            "type": "sensitive_info",
+            "title": "Requests Sensitive Credentials or OTP",
+            "severity": "high",
+            "evidence": ", ".join(sensitive_hits[:4]),
+        })
+
+    # 5. Dangerous Actions (APK / Remote Access / QR Collect)
+    action_hits = [kw for kw in SUSPICIOUS_ACTION_KEYWORDS if kw in lowered]
+    if action_hits or any(u.lower().endswith(".apk") for u in raw_urls):
+        score += 40
+        indicators.append({
+            "type": "suspicious_action",
+            "title": "High-Risk Action (APK / Screen-Share / QR)",
+            "severity": "high",
+            "evidence": ", ".join(action_hits[:3]) or "APK download link",
+        })
+
+    # 6. Institutional Impersonation
+    brand_hits = [kw for kw in IMPERSONATION_KEYWORDS if re.search(rf"\b{re.escape(kw)}\b", lowered)]
+    if brand_hits:
+        score += 10
+        indicators.append({
+            "type": "impersonation",
+            "title": "References Banking or Government Entity",
+            "severity": "low",
+            "evidence": ", ".join(brand_hits[:3]),
         })
 
     return {
+        "heuristic_score": min(score, 100),
         "indicators": indicators,
         "url_findings": url_findings,
-        "heuristic_score": min(total_weight, 100),
-        "raw_urls": raw_urls,
         "suspicious_links": suspicious_links,
+        "raw_urls": raw_urls,
     }

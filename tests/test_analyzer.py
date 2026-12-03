@@ -1,66 +1,138 @@
-import pytest
 from src.modules.risk_analyzer import RiskAnalyzer
+from src.utils.text_normalizer import normalize_for_detection
+
+REQUIRED_KEYS = {
+    "risk_score",
+    "risk_level",
+    "summary",
+    "indicators",
+    "url_findings",
+    "recommendations",
+    "disclaimer",
+    "heuristics",
+}
 
 
-@pytest.fixture
-def analyzer():
-    return RiskAnalyzer()
+def test_empty_input_returns_low_risk_and_frozen_keys():
+    analyzer = RiskAnalyzer()
+    res = analyzer.evaluate_text("   ")
+    assert REQUIRED_KEYS.issubset(res.keys())
+    assert res["risk_score"] == 0
+    assert res["risk_level"] == "LOW"
+    assert res["indicators"] == []
+    assert res["url_findings"] == []
 
 
-def test_normal_college_announcement(analyzer):
-    msg = "Reminder: Tomorrow's Data Structures lab internal starts at 9:30 AM in Lab 3. Bring your record book."
+def test_high_risk_phishing_message_detected():
+    analyzer = RiskAnalyzer()
+    msg = (
+        "URGENT SBI Security: Your account will be blocked in 2 hours due to pending PAN KYC. "
+        "Share OTP and update immediately at http://198.51.100.42/sbi-kyc.apk"
+    )
+    res = analyzer.evaluate_text(msg)
+    assert REQUIRED_KEYS.issubset(res.keys())
+    assert res["risk_level"] == "HIGH"
+    assert res["risk_score"] >= 70
+    assert len(res["indicators"]) >= 3
+    assert len(res["url_findings"]) == 1
+
+
+def test_suspicious_job_offer_detected():
+    analyzer = RiskAnalyzer()
+    msg = "Work from home part-time job! Earn Rs 5000 daily by liking YouTube videos. Pay Rs 500 registration fee."
+    res = analyzer.evaluate_text(msg)
+    assert res["risk_level"] in {"SUSPICIOUS", "HIGH"}
+    assert res["risk_score"] >= 45
+
+
+def test_benign_message_returns_low_risk():
+    analyzer = RiskAnalyzer()
+    msg = "Hi team, our project review meeting is scheduled tomorrow at 10:30 AM in Room 204."
     res = analyzer.evaluate_text(msg)
     assert res["risk_level"] == "LOW"
     assert res["risk_score"] < 20
-    assert res["indicators"] == []
 
 
-def test_urgent_kyc_scam_with_lookalike_url(analyzer):
-    msg = "URGENT: Your SBI YONO account will be blocked within 24 hours! Update KYC with OTP immediately at http://sbi-kyc-verify.xyz"
+def test_url_shortener_and_mismatch_flagged():
+    analyzer = RiskAnalyzer()
+    msg = "HDFC Bank alert: Verify your card at http://bit.ly/hdfc-verify-now"
     res = analyzer.evaluate_text(msg)
-    assert res["risk_level"] == "HIGH"
-    assert res["risk_score"] >= 70
-    types = {ind["type"] for ind in res["indicators"]}
-    assert {"urgency", "sensitive_info", "impersonation", "suspicious_link"}.issubset(types)
     assert len(res["url_findings"]) == 1
-    assert res["url_findings"][0]["is_suspicious"] is True
+    assert res["url_findings"][0]["risk"] == "high"
+    assert res["risk_score"] >= 45
 
 
-def test_unrealistic_job_offer(analyzer):
-    msg = "Congratulations! Earn Rs 5000 daily in a part-time job from home. Pay registration fee via QR to start."
-    res = analyzer.evaluate_text(msg)
+def test_fallback_without_bert_artifact(tmp_path):
+    analyzer = RiskAnalyzer(models_dir=str(tmp_path))
+    res = analyzer.evaluate_text("Urgent! Share your bank OTP immediately or account will be suspended.")
+    assert REQUIRED_KEYS.issubset(res.keys())
     assert res["risk_level"] in {"SUSPICIOUS", "HIGH"}
-    types = {ind["type"] for ind in res["indicators"]}
-    assert "financial_lure" in types
-    assert "suspicious_action" in types
 
 
-def test_empty_input_does_not_crash(analyzer):
-    res = analyzer.evaluate_text("   ")
-    assert res["risk_score"] == 0
-    assert res["risk_level"] == "LOW"
-    assert "disclaimer" in res
+def test_text_normalizer_decodes_obfuscation_and_preserves_otp():
+    disguised = "URG3NT S.B.I: Complete P@N K-Y-C at hxxp://sbi-kyc-verify[.]in"
+    normalized = normalize_for_detection(disguised)
+    assert "URGENT" in normalized
+    assert "SBI" in normalized
+    assert "PAN" in normalized
+    assert "KYC" in normalized
+    assert "http://sbi-kyc-verify.in" in normalized
+
+    otp_msg = "482910 is your One Time Password (OTP) for HDFC Bank NetBanking login."
+    assert "482910" in normalize_for_detection(otp_msg)
 
 
-def test_paraphrased_scam_semantic_generalization(analyzer):
-    """Tests DistilBERT on unseen wording that paraphrases a parcel/authority scam."""
-    msg = (
-        "Alert from courier compliance desk: an overseas shipment linked to your identity "
-        "contains restricted contraband. Stay on the video line with federal investigators "
-        "and transfer a refundable clearance bond to avoid prosecution."
+def test_adversarial_and_oov_phishing_detected_as_high():
+    analyzer = RiskAnalyzer()
+    adversarial_samples = [
+        "URG3NT S.B.I Security: Account on hold due to pending P@N re-K.Y.C. Update at hxxp://sbi-kyc-verify[.]in",
+        "C0ngrats! You w0n Rs 25,000 cashback on P h o n e P e. Claim via bit[.]ly/claim-upi26",
+        "ZomatoPay Wallet Alert: Your merchant settlement of Rs 18,400 is frozen due to unverified VPA biometric token. Tap http://zomatopay-vpa-unlock.in",
+    ]
+    for msg in adversarial_samples:
+        res = analyzer.evaluate_text(msg)
+        assert res["risk_level"] == "HIGH"
+        assert res["risk_score"] >= 70
+
+
+def test_legitimate_otp_remains_low_after_normalization():
+    analyzer = RiskAnalyzer()
+    res = analyzer.evaluate_text(
+        "482910 is your One Time Password (OTP) for HDFC Bank NetBanking login. Do not share it with anyone."
     )
-    res = analyzer.evaluate_text(msg)
-    # Even without exact dataset keywords like 'CBI', 'Digital Arrest', or 'OTP',
-    # semantic embeddings should elevate ML confidence well above benign levels.
-    assert res["ml_confidence"] >= 60.0
-    assert res["risk_score"] >= 20
-    assert res["risk_level"] in {"CAUTION", "SUSPICIOUS", "HIGH"}
+    assert res["risk_level"] == "LOW"
+    assert res["risk_score"] < 20
 
 
-def test_tfidf_fallback_when_distilbert_unavailable(analyzer):
-    """Ensures analyzer falls back cleanly to TF-IDF if embedder is None."""
-    analyzer.embedder = None
-    msg = "URGENT: Your account is suspended. Share OTP immediately."
-    res = analyzer.evaluate_text(msg)
-    assert res["risk_level"] in {"SUSPICIOUS", "HIGH"}
-    assert res["ml_confidence"] > 0.0
+def test_official_bank_link_marked_safe():
+    analyzer = RiskAnalyzer()
+    res = analyzer.evaluate_text("Dear Customer, view your monthly e-statement at https://sbi.bank.in/statements")
+    assert res["risk_level"] == "LOW"
+    assert res["risk_score"] < 20
+    assert res["url_findings"][0]["is_official"] is True
+
+
+def test_lookalike_and_redirect_links_marked_high_spam():
+    analyzer = RiskAnalyzer()
+    spoofs = [
+        "Alert: Verify KYC at https://sbi.co.in.kyc-verify.xyz/login",
+        "Security check: https://sb\u0456.bank.in/login",
+        "Claim cashback via https://www.google.com/url?q=http://hdfc-kyc-update.in",
+    ]
+    for msg in spoofs:
+        res = analyzer.evaluate_text(msg)
+        assert res["risk_level"] == "HIGH"
+        assert res["risk_score"] >= 80
+        assert res["url_findings"][0]["is_official"] is False
+
+
+def test_general_everyday_links_judged_by_ml_context():
+    analyzer = RiskAnalyzer()
+    benign = analyzer.evaluate_text("Check our project repository at https://github.com/seervidinesh882-beep/cyber-safety-app")
+    assert benign["risk_level"] == "LOW"
+    assert benign["url_findings"][0]["risk"] == "neutral"
+
+    scam_with_general_link = analyzer.evaluate_text(
+        "URGENT: Share your bank OTP and UPI PIN immediately on https://example.com/claim-prize"
+    )
+    assert scam_with_general_link["risk_level"] == "HIGH"

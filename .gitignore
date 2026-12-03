@@ -6,3 +6,8 @@ __pycache__/
 # Virtual environments
 venv/
 .env
+# Locally stored fine-tuned model weights
+models/distilbert_finetuned/
+
+jayanth_trained_models.zip
+cybersaathi_backend_replacements.zip
