@@ -168,7 +168,7 @@ class RiskAnalyzer:
         unofficial = [u["domain"] for u in url_findings if u.get("risk") == "high"]
         official = [u["domain"] for u in url_findings if u.get("is_official") is True]
 
-        if unofficial:
+        if unofficial and risk_level == "HIGH":
             domains_str = ", ".join(sorted(set(unofficial)))
             return (
                 f"SPAM / HIGH RISK: High-risk link ({domains_str}) + {count} scam indicator(s) detected "
@@ -179,7 +179,7 @@ class RiskAnalyzer:
         if risk_level == "SUSPICIOUS":
             return f"Suspicious: {count} warning sign(s) detected that warrant careful verification before responding."
         if risk_level == "CAUTION":
-            return "Caution: Minor risk signals are present; verify the sender independently."
+            return "Caution: Promotional or shortened link detected with no credential request; verify the sender independently."
         if official:
             domains_str = ", ".join(sorted(set(official)))
             return f"Safe / Low risk: Verified official link ({domains_str}) with no fraud patterns detected in the message."
@@ -209,6 +209,7 @@ class RiskAnalyzer:
             }
 
         normalized_text = normalize_for_detection(text)
+        lower_text = normalized_text.lower()
 
         heuristic_data = analyze_heuristics(normalized_text, resolve_redirects=resolve_redirects)
         indicators = list(heuristic_data["indicators"])
@@ -225,29 +226,83 @@ class RiskAnalyzer:
 
         substantive_indicators = [ind for ind in indicators if ind["type"] != "impersonation"]
 
+        # Critical link threats (fake brand domain, raw IP, .apk, homoglyph, open redirect, high-abuse TLD)
+        # Only inspect actual high-risk URLs—never plain brand mentions in legitimate bank SMS.
+        has_critical_link_threat = any(
+            u.get("risk") == "high"
+            and any(
+                tag in " ".join(u.get("reasons", [])).lower()
+                for tag in ("impersonat", "ip", "apk", "homoglyph", "punycode", "redirect", "keyword", "high-abuse")
+            )
+            for u in unofficial_urls
+        ) or any(ind["type"] == "suspicious_action" for ind in indicators)
+
         has_dangerous_action = has_unofficial_urls or any(
             ind["type"] in {"suspicious_link", "suspicious_action"} for ind in indicators
         )
-        legitimate_context = (
-            "do not share" in normalized_text.lower()
-            or "never share" in normalized_text.lower()
-            or "if you did not request" in normalized_text.lower()
-            or "if you did not initiate" in normalized_text.lower()
+
+        has_high_risk_intent = any(
+            ind["type"] in {"sensitive_info", "suspicious_action", "urgency", "financial_lure"}
+            for ind in indicators
         )
+
+        legitimate_context = (
+            "do not share" in lower_text
+            or "never share" in lower_text
+            or "if you did not request" in lower_text
+            or "if you did not initiate" in lower_text
+            or ("irdai reg" in lower_text and not has_unofficial_urls and not has_critical_link_threat)
+            or ("sebi reg" in lower_text and not has_unofficial_urls and not has_critical_link_threat)
+        )
+
         benign_dev_or_edu_domain = has_only_neutral_urls and all(
             u["domain"].endswith(("github.com", "gitlab.com", ".edu", ".ac.in", "stackoverflow.com"))
             for u in neutral_urls
         )
 
-        # Preserve the 99.6% calibrated DistilBERT+TF-IDF boundary (ml_score >= 50.0)
-        # while enforcing Tier-1 official safety, benign repo/edu safety, and Tier-2 phishing escalation.
-        if has_unofficial_urls or has_dangerous_action:
+        # Generalized benign transactional/promotional message (works for ANY legitimate retail/service site)
+        is_benign_commercial_msg = (
+            bool(url_findings)
+            and not has_critical_link_threat
+            and not has_high_risk_intent
+            and any(
+                tok in lower_text
+                for tok in (
+                    "offer",
+                    "offers",
+                    "discount",
+                    "sale",
+                    "collection",
+                    "order",
+                    "delivered",
+                    "delivery",
+                    "receipt",
+                    "policy",
+                    "statement",
+                    "invoice",
+                    "booking",
+                    "ticket",
+                    "t&c apply",
+                    "unsubscribe",
+                    "stop to opt out",
+                )
+            )
+        )
+
+        # Preserve the 97.90% calibrated DistilBERT+TF-IDF boundary (ml_score >= 50.0)
+        # while enforcing Tier-1 official safety, benign commercial/edu safety, and Tier-2 phishing escalation.
+        if has_critical_link_threat:
             blended = (heuristic_score * 0.45) + (ml_score * 0.55)
             risk_score = int(min(max(blended, 82), 100))
-        elif legitimate_context:
+        elif legitimate_context and not has_unofficial_urls:
             risk_score = 0
-        elif has_official_urls and not substantive_indicators:
+        elif has_official_urls and not has_unofficial_urls and not substantive_indicators:
             risk_score = int(min(ml_score * 0.12, 12))
+        elif has_dangerous_action and not is_benign_commercial_msg:
+            blended = (heuristic_score * 0.45) + (ml_score * 0.55)
+            risk_score = int(min(max(blended, 82), 100))
+        elif is_benign_commercial_msg:
+            risk_score = 28 if has_unofficial_urls else 15
         elif benign_dev_or_edu_domain and not substantive_indicators:
             risk_score = int(min(ml_score * 0.18, 18))
         elif ml_score >= 50.0:

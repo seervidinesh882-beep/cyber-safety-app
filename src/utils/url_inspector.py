@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import ipaddress
 import re
 from urllib.parse import parse_qs, urlparse
@@ -13,9 +14,13 @@ OFFICIAL_REGULATED_SUFFIXES = (
     ".gov.in",
     ".nic.in",
     ".rbi.org.in",
+    ".ac.in",
+    ".edu.in",
+    ".org.in",
 )
 
 OFFICIAL_VERIFIED_DOMAINS = {
+    # Banking, RBI, NPCI & Insurance
     "rbi.org.in",
     "npci.org.in",
     "uidai.gov.in",
@@ -27,6 +32,9 @@ OFFICIAL_VERIFIED_DOMAINS = {
     "sbi.co.in",
     "onlinesbi.sbi",
     "yonosbi.com",
+    "sbigeneral.in",
+    "sbilife.co.in",
+    "sbicard.com",
     "hdfc.bank.in",
     "hdfcbank.com",
     "icici.bank.in",
@@ -49,18 +57,64 @@ OFFICIAL_VERIFIED_DOMAINS = {
     "yesbank.in",
     "federalbank.co.in",
     "federal.bank.in",
+    "licindia.in",
+    # Payments, Telecom, E-commerce & Retail
     "paytm.com",
     "paytmbank.com",
     "phonepe.com",
     "pay.google.com",
-    "amazon.in",
-    "amazonpay.in",
     "razorpay.com",
     "billdesk.com",
+    "amazon.in",
+    "amazonpay.in",
+    "flipkart.com",
+    "myntra.com",
+    "swiggy.com",
+    "zomato.com",
+    "airtel.in",
+    "jio.com",
+    "myvi.in",
+    "bsnl.co.in",
+    "bhimagold.com",
+    "bhimajewellers.com",
+    "tanishq.co.in",
+    "titan.co.in",
+}
+
+OFFICIAL_PATH_PREFIXES = (
+    ("1kx.in", "/sbigen/"),
+)
+
+BENIGN_DEV_OR_EDU_DOMAINS = {
+    "github.com",
+    "githubusercontent.com",
+    "gitlab.com",
+    "stackoverflow.com",
+    "python.org",
+    "docs.python.org",
+    "streamlit.io",
+    "huggingface.co",
+    "leetcode.com",
+    "geeksforgeeks.org",
+    "wikipedia.org",
+    "google.com",
+    "youtube.com",
 }
 
 PROTECTED_BRAND_DOMAINS = {
-    "sbi": {"sbi.bank.in", "sbi.co.in", "onlinesbi.sbi", "yonosbi.com"},
+    "sbi": {
+        "sbi.bank.in",
+        "sbi.co.in",
+        "onlinesbi.sbi",
+        "yonosbi.com",
+        "sbigeneral.in",
+        "sbilife.co.in",
+        "sbicard.com",
+    },
+    "bhima": {
+        "bhimagold.com",
+        "bhimajewellers.com",
+    },
     "hdfc": {"hdfc.bank.in", "hdfcbank.com"},
     "icici": {"icici.bank.in", "icicibank.com"},
     "axis": {"axis.bank.in", "axisbank.com"},
@@ -167,15 +221,29 @@ def _has_homoglyph_or_punycode(hostname: str) -> bool:
         return True
 
 
-def is_official_verified_domain(hostname: str) -> bool:
+def is_official_verified_domain(hostname: str, path: str = "") -> bool:
     host = _normalize_host(hostname)
+    norm_path = (path or "").strip().lower()
     if not host or _has_homoglyph_or_punycode(host):
         return False
 
     if any(host.endswith(suffix) and len(host) > len(suffix) for suffix in OFFICIAL_REGULATED_SUFFIXES):
         return True
 
-    return any(host == dom or host.endswith(f".{dom}") for dom in OFFICIAL_VERIFIED_DOMAINS)
+    if any(host == dom or host.endswith(f".{dom}") for dom in OFFICIAL_VERIFIED_DOMAINS):
+        return True
+
+    return any(
+        (host == dom or host.endswith(f".{dom}")) and norm_path.startswith(prefix)
+        for dom, prefix in OFFICIAL_PATH_PREFIXES
+    )
+
+
+def is_benign_dev_or_edu_domain(hostname: str) -> bool:
+    host = _normalize_host(hostname)
+    if not host:
+        return False
+    return any(host == dom or host.endswith(f".{dom}") for dom in BENIGN_DEV_OR_EDU_DOMAINS)
 
 
 def _detect_brand_impersonation(hostname: str) -> str | None:
@@ -260,14 +328,16 @@ def inspect_url(url: str, resolve_redirects: bool = True) -> dict:
     target_url = unshortened["final_url"]
     parsed = urlparse(target_url if "://" in target_url else f"http://{target_url}")
     hostname = _normalize_host(parsed.hostname or "")
-    path_lower = (parsed.path or "").lower()
+    path_raw = parsed.path or ""
+    path_lower = path_raw.lower()
 
-    # TIER 1: Official verified domain check
-    if is_official_verified_domain(hostname) and not path_lower.endswith(".apk"):
+    # TIER 1: Official verified domain or path-scoped enterprise gateway check
+    if is_official_verified_domain(hostname, path_raw) and not path_lower.endswith(".apk"):
         return {
             "url": url,
             "final_url": target_url,
             "domain": hostname,
+            "hostname": hostname,
             "tier": "official",
             "is_official": True,
             "verdict": "SAFE (Official Verified Link)",
@@ -306,6 +376,7 @@ def inspect_url(url: str, resolve_redirects: bool = True) -> dict:
             "url": url,
             "final_url": target_url,
             "domain": hostname,
+            "hostname": hostname,
             "tier": "phishing",
             "is_official": False,
             "verdict": "SPAM / SCAM WARNING (High-Risk Link)",
@@ -320,6 +391,7 @@ def inspect_url(url: str, resolve_redirects: bool = True) -> dict:
         "url": url,
         "final_url": target_url,
         "domain": hostname,
+        "hostname": hostname,
         "tier": "general",
         "is_official": None,
         "verdict": "GENERAL LINK (Evaluated by ML + Context)",
