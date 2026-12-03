@@ -296,7 +296,7 @@ class RiskAnalyzer:
             risk_score = int(min(max(blended, 82), 100))
         elif legitimate_context and not has_unofficial_urls:
             risk_score = 0
-        elif has_official_urls and not has_unofficial_urls and not substantive_indicators:
+        elif has_official_urls and not has_unofficial_urls and not has_critical_link_threat:
             risk_score = int(min(ml_score * 0.12, 12))
         elif has_dangerous_action and not is_benign_commercial_msg:
             blended = (heuristic_score * 0.45) + (ml_score * 0.55)
